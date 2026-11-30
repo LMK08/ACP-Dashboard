@@ -2,13 +2,20 @@ name: Scheduled Data Update
 
 permissions:
   contents: write
+  actions: write   # the backup gate below cancels its own run
 
 on:
   schedule:
-    # Runs at 05:00 UTC on Sunday and Monday (midnight EST Sat/Sun night) — Liga 3 matches
-    - cron: '0 5 * * 0,1'
-    # Runs at 06:00 UTC on Wednesday and Thursday (1:00 AM EST Tue/Wed night) — Campeonato matches
-    - cron: '0 6 * * 3,4'
+    # Off the hour on purpose: GitHub delays top-of-hour schedules most (7-11 h late by
+    # Nov 2026). This schedule is the BACKUP: two cron-job.org jobs (Lucas's account)
+    # dispatch this workflow at the same times, on time, with a fine-grained token
+    # (ACP-Dashboard only, Actions read+write). Setup: ACP_Official/
+    # dashboard_update_trigger_setup.md. A second run that finds nothing new
+    # commits nothing and the engine rebuild skips.
+    # 05:17 UTC on Sunday and Monday (after Sat/Sun night) — Liga 3 matches
+    - cron: '17 5 * * 0,1'
+    # 06:17 UTC on Wednesday and Thursday (after Tue/Wed night) — Campeonato matches
+    - cron: '17 6 * * 3,4'
 
   # Manual run from the GitHub "Actions" tab
   workflow_dispatch:
@@ -23,7 +30,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # BACKUP GATE: GitHub's schedule fires hours late. When an on-time run (the
+  # outside trigger's dispatch, or a manual one) already succeeded in the last
+  # 20 h, the late scheduled run cancels itself — otherwise it would redeploy
+  # the Space for nothing. Cancel, not skip: a skipped job leaves the run
+  # 'success', which would start the engine rebuild and its deploy.
+  gate:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Stand down if an on-time run already succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh run list --workflow scheduled_update.yml --event workflow_dispatch \
+                --status success --limit 20 --json createdAt \
+                -q "[.[] | select(.createdAt >= \"$since\")] | length")
+          echo "Successful dispatched runs since $since: $n"
+          if [ "$n" -gt 0 ]; then
+            echo "::notice::An on-time run already succeeded; this late scheduled backup stands down."
+            gh run cancel ${{ github.run_id }}
+            sleep 120   # wait for the cancel to land
+          fi
+
   update-data:
+    needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     # Share concurrency group with deploy_to_hf.yml to prevent simultaneous HF pushes
