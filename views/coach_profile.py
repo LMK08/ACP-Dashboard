@@ -14,6 +14,7 @@ import streamlit as st
 
 import context_bar
 import navigation
+import fig_frame
 import theme
 from models.coaches import coach_metrics as cm
 
@@ -97,10 +98,14 @@ def _pm(v, half, spec='{:+.2f}'):
     return spec.format(v) + (f' ± {half:.2f}' if not pd.isna(half) else '')
 
 
-def _layout(fig, height=320, **kw):
+def _layout(fig, height=320, title=None, **kw):
+    """One ground, font and grid for the coach charts. `title` is drawn as the
+    shared head (fig_frame: bold, left, a rule under it), not as a Plotly title."""
     fig.update_layout(height=height, paper_bgcolor=theme.FIGURE_BG, plot_bgcolor=theme.FIGURE_BG,
                       font=dict(family=theme.FONT_STACK, color=theme.FIGURE_INK, size=12),
-                      margin=dict(l=10, r=10, t=36, b=10), **kw)
+                      margin=dict(l=10, r=10, t=52 if title else 36, b=10), **kw)
+    if title:
+        fig_frame.plotly_head(fig, title, name_px=14)
     fig.update_xaxes(gridcolor=theme.GRID, zeroline=False)
     fig.update_yaxes(gridcolor=theme.GRID, zeroline=False)
     return fig
@@ -175,7 +180,7 @@ def _overview(rows, s, league_row, league_name, coaches, table):
                         line=dict(color=theme.FOCUS, width=2.5), text=hover,
                         hovertemplate='%{text}<br>points %{y:.0f}<extra></extra>')
         _layout(fig, title='Points against expected points', xaxis_title='Match',
-                legend=dict(orientation='h', y=1.12, x=0.45))
+                legend=dict(orientation='h', y=0.99, x=0.01, yanchor='top', bgcolor='rgba(0,0,0,0)'))
         left.plotly_chart(fig, use_container_width=True, config=_CFG)
 
         roll = ev.xgd.rolling(8, min_periods=4).mean()
