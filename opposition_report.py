@@ -19,6 +19,7 @@ import context_bar
 import league_config
 import page_sections
 import team_interactive as ti
+import fig_frame
 import theme
 
 # ---------------------------------------------------------------------------
@@ -203,7 +204,7 @@ def _render_opp_figure_png(kind, season_key, comp_key, team_name, extra, day_key
     elif kind == 'sp_scatter':
         _x_metric, _y_metric, _title, _values_key = extra
         fig = app.plot_custom_scatter(_payload, _x_metric, _y_metric)
-        fig.axes[0].set_title(_title, fontsize=14, weight='bold')
+        fig_frame.title(fig.axes[0], _title, scale=1.5)   # replaces the scatter's own head, as set_title did
     elif kind == 'xg_history':
         fig = app.plot_match_xg_history(_payload, team_name)
     elif kind == 'season_shotmap_for':

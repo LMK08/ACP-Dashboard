@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+import fig_frame
 import theme
 from pitch_interactive import _pitch_layout, shot_map_figure  # portrait half pitch, shared shot-map drawing
 
@@ -194,7 +195,7 @@ def _full_pitch_layout(fig, height=820):
                    constrain='domain', constraintoward='top'),
         xaxis_constrain='domain',
         plot_bgcolor=theme.FIGURE_BG, paper_bgcolor=theme.FIGURE_BG,
-        margin=dict(l=10, r=10, t=64, b=10), height=height, showlegend=False,
+        margin=dict(l=10, r=10, t=76, b=10), height=height, showlegend=False,
         dragmode=False, clickmode='event+select')
     return fig
 
@@ -265,12 +266,8 @@ def plotly_passing_network(net, team_name, title=None, height=820):
     legend = ('line width = pass volume · line colour = on-ball value added (grey = negative) · '
               'circle size = passing value' if has_obv else
               'line width = pass volume · circle size = involvement')
-    fig.add_annotation(text=f'<b>{title or f"{team_name} — Passing Network"}</b>',
-                       xref='paper', yref='paper', x=0.01, y=1.0, yanchor='bottom', yshift=26, showarrow=False,
-                       font=dict(size=14, color=theme.FIGURE_INK), xanchor='left')
-    fig.add_annotation(text=legend + ' · click a player to open the profile',
-                       xref='paper', yref='paper', x=0.01, y=1.0, yanchor='bottom', yshift=7, showarrow=False,
-                       font=dict(size=10.5, color='#5a5a5a'), xanchor='left')
+    fig_frame.plotly_head(fig, title or f"{team_name} — Passing Network",
+                          legend + ' · click a player to open the profile')
     return _full_pitch_layout(fig, height)
 
 
@@ -353,14 +350,12 @@ def plotly_rolling_xg(all_matches_df, team, matches_summary_df=None, window=5, h
                               annotation_font=dict(size=10, color='#6a0dad'))
     step = max(1, len(df) // 10)
     fig.update_layout(
-        title=dict(text=f'<b>{team} — {window}-game rolling xG</b><span style="font-size:11px;color:#5a5a5a">'
-                        '  · click a match to open its report</span>', x=0.01, xanchor='left',
-                   font=dict(color=theme.FIGURE_INK)),
         font=dict(color=theme.FIGURE_INK),
         xaxis=dict(tickmode='array', tickvals=list(x[::step]), ticktext=list(df['date'].dt.strftime('%d/%m')[::step]),
                    showgrid=False),
-        yaxis=dict(title=f'{window}-game rolling xG', rangemode='tozero', gridcolor='rgba(0,0,0,0.08)'),
-        legend=dict(orientation='h', x=0, y=1.0, xanchor='left', yanchor='bottom'),
+        yaxis=dict(title=f'{window}-game rolling xG', rangemode='tozero', gridcolor=theme.GRID),
+        legend=dict(orientation='h', x=0.99, y=0.99, xanchor='right', yanchor='top', bgcolor='rgba(0,0,0,0)'),
         paper_bgcolor=theme.FIGURE_BG, plot_bgcolor=theme.FIGURE_BG, height=height,
-        margin=dict(l=50, r=20, t=70, b=40), hovermode='closest', clickmode='event+select')
+        margin=dict(l=50, r=20, t=76, b=40), hovermode='closest', clickmode='event+select')
+    fig_frame.plotly_head(fig, f'{team} — {window}-game rolling xG', 'click a match to open its report')
     return fig

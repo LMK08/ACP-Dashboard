@@ -82,6 +82,7 @@ from pathlib import Path  # used by the Player Profile manual-entries path (was 
 import base64
 import pitch_visualizations as pv
 import obv_viz
+import fig_frame  # the shared head and axis style of a figure
 import theme  # colours + figure conventions shared with every plotter
 import navigation
 import context_bar
@@ -640,7 +641,7 @@ STATS_CACHE_VERSION = 'v18'  # Bump when stat COLUMNS or cached VALUES change (v
                              # precompute_minutes.combine_season_minutes). v13 percentiles cache served
                              # stale minutes because the percentiles layer early-returns
                              # its disk cache and only this version key invalidates it.
-FIGURE_CACHE_VERSION = 'v13'  # Bump when any DRAWING code behind the cached-PNG figure
+FIGURE_CACHE_VERSION = 'v14'  # Bump when any DRAWING code behind the cached-PNG figure
                              # renderers changes (_render_match_figure_png /
                              # _render_team_figure_png / _render_league_figure_png /
                              # opposition_report._render_opp_figure_png, and
@@ -4146,8 +4147,8 @@ def create_formation_graphic(formation, starting_xi, team_name):
     """Create a pitch graphic showing the team formation with player names."""
     from mplsoccer import VerticalPitch
 
-    pitch = VerticalPitch(pitch_type='opta', pitch_color='#1a472a', line_color='white',
-                          linewidth=1, goal_type='box')
+    pitch = VerticalPitch(pitch_type='opta', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL,
+                          linewidth=pv.PITCH_LINE_WIDTH, goal_type='box')
     fig, ax = pitch.draw(figsize=(6, 8))
 
     # Get formation coordinates (fallback to 4-4-2 if unknown)
@@ -4160,7 +4161,7 @@ def create_formation_graphic(formation, starting_xi, team_name):
     for slot, coords in zip(formation_data['positions'], formation_data['coords']):
         x, y = coords
         # Draw player circle
-        ax.scatter(x, y, s=800, c='white', edgecolors='#1a472a', linewidth=2, zorder=5)
+        ax.scatter(x, y, s=620, c=theme.FOCUS, edgecolors=theme.FIGURE_BG, linewidth=2, zorder=5)
 
         # Get player name for this slot
         player_info = position_mapping.get(slot, {'name': slot})
@@ -4172,12 +4173,11 @@ def create_formation_graphic(formation, starting_xi, team_name):
         else:
             display_name = player_name[:12]
 
-        ax.text(x, y - 6, display_name, ha='center', va='top', fontsize=7,
-                fontweight='bold', color='white')
+        ax.text(x, y - 5.2, display_name, ha='center', va='top', fontsize=9.5,
+                fontweight='bold', color=theme.FIGURE_INK, zorder=6,
+                bbox=dict(boxstyle='round,pad=0.15', facecolor=theme.FIGURE_BG, edgecolor='none', alpha=0.85))
 
-    ax.set_title(f'{team_name}\n{formation}', fontsize=12, fontweight='bold',
-                 color='white', pad=10)
-    fig.patch.set_facecolor('#1a472a')
+    fig_frame.title(ax, team_name, what=formation, scale=0.8)
 
     return fig
 
@@ -7170,22 +7170,22 @@ def plot_corner_analysis(season_events_df, team_to_analyze, side, league=None, s
     if 'player.name' in side_corners_df.columns: corner_takers = side_corners_df.groupby('player.name').agg(Total=('id', 'count'), Short=('zone', lambda x: (x == 'Short').sum()), Near=('zone', lambda x: (x == 'Near Post').sum()), Middle=('zone', lambda x: (x == 'Middle').sum()), Far=('zone', lambda x: (x == 'Far Post').sum())).sort_values(by='Total', ascending=False).fillna(0).astype(int)
     else: corner_takers = pd.DataFrame(columns=['Total', 'Short', 'Near', 'Middle', 'Far'])
     fig = plt.figure(figsize=(16, 8)); fig.set_facecolor('#f5f1e9'); gs = gridspec.GridSpec(1, 2, width_ratios=[0.6, 0.4]); ax_pitch = fig.add_subplot(gs[0, 0]); ax_table = fig.add_subplot(gs[0, 1]); ax_table.axis('off')
-    pitch = Pitch(pitch_type='wyscout', pitch_color='#f5f1e9', line_color='black', line_zorder=2); pitch.draw(ax=ax_pitch); zone_colors = {'Short': 'blue', 'Near Post': 'orange', 'Middle': 'red', 'Far Post': 'yellow', 'Other': 'grey'}
+    pitch = Pitch(pitch_type='wyscout', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL, linewidth=pv.PITCH_LINE_WIDTH, line_zorder=2); pitch.draw(ax=ax_pitch); zone_colors = theme.CORNER_ZONE_COLORS
     for idx, corner in side_corners_df.iterrows():
-         if pd.notna(corner.get('pass.endLocation.x')) and pd.notna(corner.get('pass.endLocation.y')): pitch.scatter(x=corner['pass.endLocation.x'], y=corner['pass.endLocation.y'], s=200, color=zone_colors.get(corner['zone'], 'gray'), edgecolor='black', ax=ax_pitch, zorder=3, alpha=0.7)
-    _scope = _scope_label(league, season); ax_pitch.set_title(f"Corners from the {side.capitalize()} Side{(' | ' + _scope) if _scope else ''}", fontsize=14); legend_elements = [Line2D([0], [0], marker='o', color='w', markerfacecolor='blue', markersize=10, label='Short'), Line2D([0], [0], marker='o', color='w', markerfacecolor='orange', markersize=10, label='Near Post'), Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=10, label='Middle'), Line2D([0], [0], marker='o', color='w', markerfacecolor='yellow', markersize=10, label='Far Post'), Line2D([0], [0], marker='o', color='w', markerfacecolor='grey', markersize=10, label='Other/Outside PA')]; ax_pitch.legend(handles=legend_elements, loc='lower left', bbox_to_anchor=(0.01, 0.01), frameon=False, fontsize=10)
-    ax_table.set_title("Corner Taker Summary", fontsize=14, weight='bold')
+         if pd.notna(corner.get('pass.endLocation.x')) and pd.notna(corner.get('pass.endLocation.y')): pitch.scatter(x=corner['pass.endLocation.x'], y=corner['pass.endLocation.y'], s=200, color=zone_colors.get(corner['zone'], zone_colors['Other']), edgecolor=theme.FIGURE_BG, linewidth=1.2, ax=ax_pitch, zorder=3, alpha=0.85)
+    _scope = _scope_label(league, season); _corner_title = f"Corners from the {side.capitalize()} Side{(' | ' + _scope) if _scope else ''}"; legend_elements = [Line2D([0], [0], marker='o', linestyle='none', markerfacecolor=zone_colors[k], markeredgecolor=theme.FIGURE_BG, markersize=11, label=lab) for k, lab in (('Short', 'Short'), ('Near Post', 'Near Post'), ('Middle', 'Middle'), ('Far Post', 'Far Post'), ('Other', 'Other/Outside PA'))]; ax_pitch.legend(handles=legend_elements, loc='upper left', bbox_to_anchor=(0.0, -0.01), ncol=5, frameon=False, fontsize=11, handletextpad=0.2, columnspacing=1.4, labelcolor=theme.FIGURE_INK)
     if not corner_takers.empty:
-        table = Table(ax_table, bbox=[0, 0, 1, 0.9], loc='center'); table.auto_set_font_size(False); table.set_fontsize(10)
+        _th = min(1.0, 0.085 * (len(corner_takers) + 1)); table = Table(ax_table, bbox=[0, 1 - _th, 1, _th], loc='center'); table.auto_set_font_size(False); table.set_fontsize(12)
         table_data = [['Player'] + list(corner_takers.columns)] + [[idx] + list(row) for idx, row in corner_takers.iterrows()]
         col_widths = [0.4] + [0.12] * 5
         for i, row_list in enumerate(table_data):
             for j, cell_text in enumerate(row_list):
-                is_header = (i == 0); weight = 'bold' if is_header or j == 0 else 'normal'; facecolor = '#e0e0e0' if is_header else ['#fdfdfd', '#f0f0f0'][i % 2]; loc = 'left' if j == 0 else 'center'
-                cell = table.add_cell(i, j, width=col_widths[j], height=1.0/len(table_data), text=cell_text, loc=loc, facecolor=facecolor, edgecolor='w', fontproperties={'weight': weight})
+                is_header = (i == 0); weight = 'bold' if is_header or j == 0 else 'normal'; loc = 'left' if j == 0 else 'center'
+                cell = table.add_cell(i, j, width=col_widths[j], height=1.0/len(table_data), text=cell_text, loc=loc, facecolor=theme.FIGURE_BG, edgecolor=theme.GRID, fontproperties={'weight': weight})
+                cell.visible_edges = 'B'; cell.get_text().set_color(theme.PAGE_INK_2 if is_header else theme.FIGURE_INK)
         ax_table.add_table(table)
     else: ax_table.text(0.5, 0.5, "No corner takers found.", ha='center', va='center')
-    plt.tight_layout(rect=[0, 0.03, 1, 0.95]); return fig
+    plt.tight_layout(rect=[0, 0.03, 1, 0.88]); fig_frame.title(ax_pitch, _corner_title); fig_frame.title(ax_table, "Corner Taker Summary"); return fig
 
 # --- (ORIGINAL MATPLOTLIB FUNCTION 1) ---
 def create_match_shotmap(match_events_df, match_info, team_to_analyze):
@@ -7196,7 +7196,7 @@ def create_match_shotmap(match_events_df, match_info, team_to_analyze):
 
     home_team = match_info.get('homeTeamName', '?'); away_team = match_info.get('awayTeamName', '?'); opponent = away_team if team_to_analyze == home_team else home_team
     fig = plt.figure(figsize=(12, 8)); fig.set_facecolor('#f5f1e9')
-    pitch = Pitch(pitch_type='wyscout', pitch_color='#f5f1e9', line_color='black', line_zorder=2, half=True)
+    pitch = Pitch(pitch_type='wyscout', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL, linewidth=pv.PITCH_LINE_WIDTH, line_zorder=2, half=True)
     ax_pitch = fig.add_axes([0.02, 0.02, 0.96, 0.82])
     pitch.draw(ax=ax_pitch)
 
@@ -7216,7 +7216,7 @@ def create_match_shotmap(match_events_df, match_info, team_to_analyze):
         pitch.text(x, y, str(index + 1), ax=ax_pitch, ha='center', va='center', fontsize=9, color='white', zorder=4)
 
     subtitle = f"vs. {opponent} | Score: {match_info.get('score', '?-?')} | xG: {pd.to_numeric(team_shots_df['shot.xg'], errors='coerce').sum():.2f}"
-    ax_pitch.set_title(f"{team_to_analyze} Shot Map\n{subtitle}", fontsize=14, weight='bold')
+    fig_frame.title(ax_pitch, f"{team_to_analyze} Shot Map", what=subtitle)
     return fig
 
 # --- (ORIGINAL MATPLOTLIB FUNCTION 2) ---
@@ -7227,7 +7227,7 @@ def create_season_shotmap(season_events_df, team_to_analyze):
         fig, ax = plt.subplots(figsize=(12, 8)); fig.set_facecolor('#f5f1e9'); ax.set_facecolor('#f5f1e9'); ax.text(0.5, 0.5, 'No shots found for this team this season.', ha='center', va='center', fontsize=12); ax.axis('off'); return fig
     
     fig = plt.figure(figsize=(12, 8)); fig.set_facecolor('#f5f1e9')
-    pitch = Pitch(pitch_type='wyscout', pitch_color='#f5f1e9', line_color='black', line_zorder=2, half=True)
+    pitch = Pitch(pitch_type='wyscout', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL, linewidth=pv.PITCH_LINE_WIDTH, line_zorder=2, half=True)
     ax_pitch = fig.add_axes([0.02, 0.02, 0.96, 0.82])
     pitch.draw(ax=ax_pitch)
 
@@ -7241,7 +7241,7 @@ def create_season_shotmap(season_events_df, team_to_analyze):
 
     total_xg = pd.to_numeric(team_shots_df['shot.xg'], errors='coerce').sum(); goals = team_shots_df['shot.isGoal'].sum()
     subtitle = f"Total xG: {total_xg:.2f} | Goals: {goals}"
-    ax_pitch.set_title(f"{team_to_analyze} — Shots For (Non-Pen)\n{subtitle}", fontsize=14, weight='bold')
+    fig_frame.title(ax_pitch, f"{team_to_analyze} — Shots For (Non-Pen)\n{subtitle}")
     return fig
 
 # --- (ORIGINAL MATPLOTLIB FUNCTION 3) ---
@@ -7254,7 +7254,7 @@ def create_season_shots_against_shotmap(season_events_df, matches_summary_df, te
         fig, ax = plt.subplots(figsize=(12, 8)); fig.set_facecolor('#f5f1e9'); ax.set_facecolor('#f5f1e9'); ax.text(0.5, 0.5, 'No shots against found for this team.', ha='center', va='center', fontsize=12); ax.axis('off'); return fig
 
     fig = plt.figure(figsize=(12, 8)); fig.set_facecolor('#f5f1e9')
-    pitch = Pitch(pitch_type='wyscout', pitch_color='#f5f1e9', line_color='black', line_zorder=2, half=True)
+    pitch = Pitch(pitch_type='wyscout', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL, linewidth=pv.PITCH_LINE_WIDTH, line_zorder=2, half=True)
     ax_pitch = fig.add_axes([0.02, 0.02, 0.96, 0.82])
     pitch.draw(ax=ax_pitch)
 
@@ -7267,7 +7267,7 @@ def create_season_shots_against_shotmap(season_events_df, matches_summary_df, te
 
     total_xg_against = round(pd.to_numeric(opponent_shots_df.get('shot.xg'), errors='coerce').sum(), 2); goals_against = opponent_shots_df[opponent_shots_df.get('shot.isGoal') == True].shape[0]
     subtitle = f"Total xGA: {total_xg_against} | Goals Against: {goals_against}"
-    ax_pitch.set_title(f"{team_to_analyze} — Shots Conceded (Non-Pen)\n{subtitle}", fontsize=14, weight='bold')
+    fig_frame.title(ax_pitch, f"{team_to_analyze} — Shots Conceded (Non-Pen)\n{subtitle}")
     return fig
 
 def create_player_shotmap(player_shots_df, player_name):
@@ -7285,7 +7285,7 @@ def create_player_shotmap(player_shots_df, player_name):
     # Setup Pitch
     fig = plt.figure(figsize=(12, 8))
     fig.set_facecolor('#f5f1e9')
-    pitch = Pitch(pitch_type='wyscout', pitch_color='#f5f1e9', line_color='black', line_zorder=2, half=True)
+    pitch = Pitch(pitch_type='wyscout', pitch_color=theme.FIGURE_BG, line_color=theme.PITCH_LINE_MPL, linewidth=pv.PITCH_LINE_WIDTH, line_zorder=2, half=True)
     ax_pitch = fig.add_axes([0.02, 0.02, 0.96, 0.82])
     pitch.draw(ax=ax_pitch)
     
@@ -7747,7 +7747,7 @@ def plot_team_strength(stats_df, teams_to_include=None, league=None, season=None
     for c in np.arange(min_c, max_c + 0.1, 0.1):
         # Use axline to draw an infinite line with slope 1 passing through (0, -c)
         # Matplotlib will automatically clip it to the plot boundaries
-        ax.axline((0, -c), slope=1, color='lightgray', linestyle=':', zorder=1, lw=1)
+        ax.axline((0, -c), slope=1, color=theme.GRID, linestyle='-', zorder=1, lw=0.9)
     # --- (END NEW) Diagonal Lines Logic ---
 
 
@@ -7774,9 +7774,11 @@ def plot_team_strength(stats_df, teams_to_include=None, league=None, season=None
 
     report_date = _as_of_date(league, season)
     _scope = _scope_label(league, season, sep=', ')
-    ax.set_title(f'Team Strength Scatterplot{(" | " + _scope) if _scope else ""} (As of: {report_date})', fontsize=18, weight='bold')
-    ax.set_xlabel('Attacking Strength (30% NP Goals, 70% NPxG)', fontsize=12)
-    ax.set_ylabel('Defending Strength (30% NP Goals Against, 70% NPxG Against)', fontsize=12)
+    fig_frame.title(ax, 'Team Strength Scatterplot', what=f'{_scope + " " if _scope else ""}(As of: {report_date})', scale=1.5)
+    fig_frame.style_axes(ax, grid=None)
+    ax.tick_params(labelsize=12)
+    ax.set_xlabel('Attacking Strength (30% NP Goals, 70% NPxG)', fontsize=14, labelpad=10)
+    ax.set_ylabel('Defending Strength (30% NP Goals Against, 70% NPxG Against)', fontsize=14, labelpad=10)
     # The grid and tight_layout that used to share this line stay disabled: the
     # whole line was commented out, so neither has ever run against these
     # charts, and enabling them now would change every one of them. Only the
@@ -7822,8 +7824,8 @@ def plot_custom_scatter(stats_df, x_metric, y_metric, invert_x=False, invert_y=F
     # --- 3. Add Mean Quadrant Lines for Context ---
     x_mean = x_data.mean()
     y_mean = y_data.mean()
-    ax.axhline(y_mean, color='gray', linestyle='--', lw=1, zorder=1)
-    ax.axvline(x_mean, color='gray', linestyle='--', lw=1, zorder=1)
+    ax.axhline(y_mean, color=theme.CONTEXT, linestyle='--', lw=1.2, zorder=1)
+    ax.axvline(x_mean, color=theme.CONTEXT, linestyle='--', lw=1.2, zorder=1)
 
     # --- 4. Plot Logos (re-using logic from plot_team_strength) ---
     stats_df_to_plot = stats_df.copy()
@@ -7855,11 +7857,13 @@ def plot_custom_scatter(stats_df, x_metric, y_metric, invert_x=False, invert_y=F
     # --- 5. Styling ---
     report_date = _as_of_date(league, season)
     _scope = _scope_label(league, season, sep=', ')
-    ax.set_title(f'League Scatterplot{(" | " + _scope) if _scope else ""} (As of: {report_date})', fontsize=18, weight='bold')
-    ax.set_xlabel(x_metric, fontsize=12) # Dynamic X Label
-    ax.set_ylabel(y_metric, fontsize=12) # Dynamic Y Label
+    fig_frame.style_axes(ax)
+    ax.tick_params(labelsize=12)
+    ax.set_xlabel(x_metric, fontsize=14, labelpad=10) # Dynamic X Label
+    ax.set_ylabel(y_metric, fontsize=14, labelpad=10) # Dynamic Y Label
 
-    plt.tight_layout()
+    plt.tight_layout(rect=[0, 0, 1, 0.9])
+    fig_frame.title(ax, 'League Scatterplot', what=f'{_scope + " " if _scope else ""}(As of: {report_date})', scale=1.5)
     return fig
 
 # ... after plot_custom_scatter ...
@@ -7956,10 +7960,10 @@ def plot_xg_flowchart(match_events_df, match_info):
             
         if row['team.name'] == home_team:
             ax.scatter(row['minute'], row['home_xG_cum'], c=home_color, s=marker_size, marker=marker_shape, 
-                       edgecolor='black', zorder=5, label=label)
+                       edgecolor=theme.FIGURE_BG, linewidth=1.6, zorder=5, label=label)
         else:
             ax.scatter(row['minute'], row['away_xG_cum'], c=away_color, s=marker_size, marker=marker_shape, 
-                       edgecolor='black', zorder=5, label=label)
+                       edgecolor=theme.FIGURE_BG, linewidth=1.6, zorder=5, label=label)
 
     reds_df_plot = df[df['isRedCard'] == True]
     for _, row in reds_df_plot.iterrows():
@@ -7971,18 +7975,20 @@ def plot_xg_flowchart(match_events_df, match_info):
     # 11. Styling
     ax.set_xlabel('Minute', fontsize=12)
     ax.set_ylabel('Cumulative xG', fontsize=12)
-    ax.set_title(f"xG Flowchart: {home_team} vs {away_team}\nScore: {match_info.get('score', '?-?')}", fontsize=16, weight='bold')
     
     handles, labels = ax.get_legend_handles_labels()
     by_label = dict(zip(labels, handles))
     if by_label:
-        ax.legend(by_label.values(), by_label.keys(), loc='upper left', frameon=False)
-    
-    ax.grid(True, linestyle='--', alpha=0.5)
+        ax.legend(by_label.values(), by_label.keys(), loc='upper left', frameon=False, fontsize=11,
+                  labelcolor=theme.FIGURE_INK)
+
+    fig_frame.style_axes(ax, grid='y')
+    ax.tick_params(labelsize=11)
     ax.set_xlim(0, max_minute + 2)
     ax.set_ylim(0)
 
-    plt.tight_layout()
+    plt.tight_layout(rect=[0, 0, 1, 0.86])
+    fig_frame.title(ax, f"xG Flowchart: {home_team} vs {away_team}", what=f"Score: {match_info.get('score', '?-?')}", scale=1.2)
     return fig
 
 @st.cache_data(show_spinner=LOADING)
@@ -8151,13 +8157,14 @@ def plot_match_xg_history(all_matches_df, selected_team, rolling_window=5):
             ax.axvline(stage_idx - 0.5, color='#6a0dad', linestyle='--', lw=1.5, zorder=0)
             ax.text(stage_idx - 0.5, ylim_top, f' {stage_label}', ha='left', va='top', color='#6a0dad', rotation=90, fontsize=10)
 
-    ax.set_title(f"{selected_team} - {rolling_window}-Game Rolling xG", fontsize=16, weight='bold')
-    ax.set_ylabel(f'{rolling_window}-Game Rolling Avg xG')
-    ax.legend(loc='upper left', frameon=False)
-    ax.grid(True, linestyle='--', alpha=0.5)
+    ax.set_ylabel(f'{rolling_window}-Game Rolling Avg xG', fontsize=12)
+    ax.legend(loc='upper left', frameon=False, fontsize=11, labelcolor=theme.FIGURE_INK)
+    fig_frame.style_axes(ax, grid='y')
+    ax.tick_params(labelsize=11)
     ax.set_ylim(bottom=0)
 
-    plt.tight_layout()
+    plt.tight_layout(rect=[0, 0, 1, 0.9])
+    fig_frame.title(ax, f"{selected_team} - {rolling_window}-Game Rolling xG", scale=1.2)
     return fig
 
 @st.cache_data(show_spinner=LOADING)
@@ -9205,13 +9212,8 @@ def render_dimension_dot_plot(team_metrics_df: pd.DataFrame, team_name: str,
                        font=dict(size=10, color='#666'),
                        xanchor='right', yanchor='top')
 
+    fig_frame.plotly_head(fig, dimension_name, dim.get('subtitle', ''), what='', lift=8, xshift=-196)
     fig.update_layout(
-        title=dict(
-            text=(f"<b style='font-size:14px'>{dimension_name}</b>"
-                  f"<br><span style='font-size:11px; color:#666'>"
-                  f"{dim.get('subtitle','')}</span>"),
-            x=0.0, xanchor='left', y=0.97, yanchor='top',
-        ),
         xaxis=dict(
             visible=False,
             range=[-0.05, 1.15],
@@ -9226,8 +9228,8 @@ def render_dimension_dot_plot(team_metrics_df: pd.DataFrame, team_name: str,
             fixedrange=True,
             tickfont=dict(size=11),
         ),
-        height=max(230, 55 * n_metrics + 90),
-        margin=dict(l=200, r=70, t=70, b=40),
+        height=max(230, 55 * n_metrics + 96),
+        margin=dict(l=200, r=70, t=76, b=40),
         plot_bgcolor='rgba(0,0,0,0)',
         paper_bgcolor='rgba(0,0,0,0)',
         hovermode='closest',

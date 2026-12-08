@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import theme
+import fig_frame
 
 # Palette aliases kept for the plotters below; the values live in theme.py.
 BG = theme.FIGURE_BG
@@ -118,11 +119,10 @@ def plot_obv_momentum(minute_df, home_id, away_id, home_name, away_name,
     ax.set_yticks([])
     ax.set_xticks([0, 15, 30, 45, 60, 75, 90][:max(2, max_min // 15 + 1)])
     ax.set_xlabel('Match minute', fontsize=8, color=GREY)
-    ax.set_title('Momentum — on-ball value created per minute (engine OBV)',
-                 fontsize=11, fontweight='bold', color=INK, loc='left', pad=10)
+    fig_frame.title(ax, 'Momentum — on-ball value created per minute (engine OBV)', scale=0.8)
     fig.text(0.99, 0.01, 'Data: Wyscout · Model: ACP engine',
              ha='right', fontsize=6.5, color=GREY)
-    fig.tight_layout()
+    fig.tight_layout(rect=[0, 0, 1, 0.84])
     return fig
 
 
@@ -175,15 +175,16 @@ def plot_phase_profile(profile_df, team_name):
                            fontsize=9, color=INK)
         ax.set_ylim(-0.6, len(PHASE_ORDER) - 0.4)
 
-    fig.suptitle(f'{team_name} — phases of play vs the league',
-                 fontsize=12, fontweight='bold', color=INK, x=0.01, ha='left')
-    fig.text(0.01, 0.925,
-             'Grey dots = every league team. Phases: possession segments by pitch third; '
-             'fast breaks & set pieces from Wyscout possession tags.',
-             fontsize=7.5, color=GREY)
     fig.text(0.99, 0.01, 'Data: Wyscout · Model: ACP engine phases v1',
              ha='right', fontsize=6.5, color=GREY)
-    fig.tight_layout(rect=[0, 0.02, 1, 0.90])
+    fig.tight_layout(rect=[0, 0.02, 1, 0.74])
+    _b0, _b1 = axes[0].get_position(), axes[-1].get_position()
+    _head = fig.add_axes([0.012, _b0.y1 + 0.15, _b1.x1 - 0.012, 0.01]); _head.axis('off')
+    fig_frame.title(_head, f'{team_name} — phases of play vs the league', scale=0.8)
+    fig.text(0.012, _b0.y1 + 0.09,
+             'Grey dots = every league team. Phases: possession segments by pitch third; '
+             'fast breaks & set pieces from Wyscout possession tags.',
+             fontsize=7.5, color=GREY, va='bottom')
     return fig
 
 
@@ -236,14 +237,14 @@ def plot_team_obv_categories(team_season_df, team_id, team_name):
     league_total90 = float(cat.groupby('teamId')
                            .apply(lambda g: g['obv'].sum() / g['matches'].max(),
                                   include_groups=False).mean())
-    ax.set_title(
+    fig_frame.title(
+        ax,
         f'{team_name} — on-ball value by category  '
-        f'(total {total90:+.2f} OBV/90, league avg {league_total90:+.2f})',
-        fontsize=11, fontweight='bold', color=INK, loc='left', pad=16)
-    fig.text(0.99, 0.955, 'Black tick = league average per category',
-             ha='right', fontsize=7.5, color=GREY)
+        f'(total {total90:+.2f} OBV/90, league avg {league_total90:+.2f})', scale=0.8)
+    ax.text(1.0, 0.02, 'Black tick = league average per category', transform=ax.transAxes,
+            ha='right', va='bottom', fontsize=7.5, color=GREY)
     fig.text(0.99, 0.01, 'Data: Wyscout · Model: ACP engine',
              ha='right', fontsize=6.5, color=GREY)
     ax.set_xlabel('OBV per 90', fontsize=8, color=GREY)
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.tight_layout(rect=[0, 0, 1, 0.86])
     return fig

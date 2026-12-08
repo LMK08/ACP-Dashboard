@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+import fig_frame
 import theme
 
 PITCH_BG = theme.FIGURE_BG
@@ -92,7 +93,7 @@ def _pitch_layout(fig, height=800):
                    scaleanchor='x', scaleratio=Y_PER_X,
                    constrain='domain', constraintoward='top'),
         plot_bgcolor=PITCH_BG, paper_bgcolor=PITCH_BG,
-        margin=dict(l=10, r=10, t=64, b=10), height=height,
+        margin=dict(l=10, r=10, t=76, b=10), height=height,
         showlegend=False, dragmode=False,
         uirevision='pitch',   # keep Plotly's UI state across updates (no reset flash)
     )
@@ -110,10 +111,9 @@ def shot_map_figure(shots, title, subtitle, customdata, hovertemplate, height=80
     """`shots` needs location.x / location.y / shot.xg / shot.isGoal (already
     numeric and NaN-free); `customdata` rows align with it."""
     fig = go.Figure()
-    fig.add_annotation(text=f'<b>{title}</b>', xref='paper', yref='paper', x=0.01, y=1.0,
-                       yanchor='bottom', yshift=26, showarrow=False,
-                       font=dict(size=14, color=theme.FIGURE_INK), xanchor='left')
-    if shots is None or len(shots) == 0:
+    _empty = shots is None or len(shots) == 0
+    fig_frame.plotly_head(fig, title, None if _empty else subtitle)   # an empty map never showed the sub-line
+    if _empty:
         fig.add_annotation(text=empty_text, xref='paper', yref='paper', x=0.5, y=0.5,
                            showarrow=False, font=dict(color='#6b7570'))
         return _pitch_layout(fig, height=height)
@@ -124,9 +124,6 @@ def shot_map_figure(shots, title, subtitle, customdata, hovertemplate, height=80
                     line=dict(color=np.where(is_goal, '#1a7a2e', 'rgba(0,0,0,0.45)'),
                               width=np.where(is_goal, 3, 1))),
         customdata=customdata, showlegend=False, hovertemplate=hovertemplate))
-    fig.add_annotation(text=subtitle, xref='paper', yref='paper', x=0.01, y=1.0,
-                       yanchor='bottom', yshift=7, showarrow=False,
-                       font=dict(size=11, color='#5a5a5a'), xanchor='left')
     _pitch_layout(fig, height=height)
     fig.update_layout(coloraxis=dict(colorscale=XG_COLORSCALE, cmin=0, cmax=XG_MAX,
                                      colorbar=dict(title='xG', thickness=12, len=0.5, y=0.5)),

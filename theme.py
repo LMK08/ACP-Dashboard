@@ -30,7 +30,7 @@ PAGE_BORDER_LIGHT = '#EBE7E1'
 FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
 
 # Pitch drawing
-PITCH_LINE_MPL = 'black'     # mplsoccer line colour
+PITCH_LINE_MPL = '#5a5a5a'   # mplsoccer line colour (black until 2026-12: one grey with the Plotly pitches)
 PITCH_LINE_PLOTLY = '#5a5a5a'
 
 # ---------------------------------------------------------------------------
@@ -63,6 +63,10 @@ HOME_BLUE = '#0077b6'      # match charts: the home side
 AWAY = ORANGE              # match charts: the away side (red until 2026-11)
 # The two leagues, wherever both are on one chart
 LEAGUE_COLORS = {'L3': HOME_BLUE, 'Camp': ORANGE}
+# corner delivery zones (plot_corner_analysis): four zones and 'other'
+CORNER_FAR_POST = '#e9b949'
+CORNER_ZONE_COLORS = {'Short': HOME_BLUE, 'Near Post': ORANGE, 'Middle': OPPONENT,
+                      'Far Post': CORNER_FAR_POST, 'Other': CONTEXT}
 
 
 def rgba(hex_colour, alpha):

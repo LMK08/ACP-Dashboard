@@ -19,11 +19,13 @@ from adjustText import adjust_text
 # ---------------------------------------------------------------------------
 # Pitch setup defaults
 # ---------------------------------------------------------------------------
+import fig_frame
 import team_rules
 import theme
 
 PITCH_COLOR = theme.FIGURE_BG
 LINE_COLOR = theme.PITCH_LINE_MPL
+PITCH_LINE_WIDTH = 1.2          # thin lines: the marks on the pitch are the subject, not the pitch
 
 # Formation coordinates (mirrored from app.py to avoid circular imports)
 FORMATION_COORDS = {
@@ -148,7 +150,7 @@ def _check_secondary(secondary_col, tag):
 
 def _make_pitch(figsize=(12, 8)):
     """Standard horizontal Wyscout pitch."""
-    pitch = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR)
+    pitch = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR, linewidth=PITCH_LINE_WIDTH)
     fig, ax = pitch.draw(figsize=figsize)
     return pitch, fig, ax
 
@@ -308,8 +310,7 @@ def plot_average_positions(events_df, team_name, title=None, player_names=None,
     except Exception:
         pass
 
-    ax.set_title(title or f'{team_name} — Average Positions',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Average Positions')
     fig.tight_layout()
     return fig
 
@@ -444,7 +445,7 @@ def plot_avg_positions_by_subs(events_df, team_name, title=None, match_lineup=No
 
     for idx, (smin, emin, subs_here) in enumerate(segments):
         pitch = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR,
-                      line_color=LINE_COLOR)
+                      line_color=LINE_COLOR, linewidth=PITCH_LINE_WIDTH)
         pitch.draw(ax=axes[idx])
         ax = axes[idx]
 
@@ -526,11 +527,13 @@ def plot_avg_positions_by_subs(events_df, team_name, title=None, match_lineup=No
                 sub_info = "\n" + ", ".join(parts)
 
         ax.set_title(f"{int(smin)}' – {int(emin)}'{sub_info}",
-                     fontsize=10, fontweight='bold', pad=8)
+                     fontsize=15, fontweight='bold', pad=8, loc='left', color=theme.FIGURE_INK)
 
-    fig.suptitle(title or f'{team_name} — Average Positions by Phase',
-                 fontsize=13, fontweight='bold', y=1.02)
     fig.tight_layout()
+    # the head sits over the first panel and its rule runs across all of them
+    _b0, _b1 = axes[0].get_position(), axes[-1].get_position()
+    _head = fig.add_axes([_b0.x0, _b0.y1 + 0.09, _b1.x1 - _b0.x0, 0.01]); _head.axis('off')
+    fig_frame.title(_head, title or f'{team_name} — Average Positions by Phase', scale=1.8)
     return fig
 
 
@@ -740,8 +743,7 @@ def plot_passing_network(events_df, team_name, title=None, obv_pairs=None):
     except Exception:
         pass
 
-    ax.set_title(title or f'{team_name} — Passing Network',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Passing Network')
     fig.tight_layout()
     return fig
 
@@ -770,8 +772,7 @@ def plot_recovery_map(events_df, team_name, title=None):
                       zorder=3, ax=ax, alpha=0.7)
 
     _add_attack_direction_arrow(ax)
-    ax.set_title(title or f'{team_name} — Ball Recoveries ({len(recoveries)})',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Ball Recoveries ({len(recoveries)})')
     fig.tight_layout()
     return fig
 
@@ -800,8 +801,7 @@ def plot_loss_map(events_df, team_name, title=None):
                       zorder=3, ax=ax, alpha=0.7)
 
     _add_attack_direction_arrow(ax)
-    ax.set_title(title or f'{team_name} — Ball Losses ({len(losses)})',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Ball Losses ({len(losses)})')
     fig.tight_layout()
     return fig
 
@@ -839,8 +839,7 @@ def plot_defensive_duels_map(events_df, team_name, title=None):
 
     _add_attack_direction_arrow(ax)
     ax.legend(loc='upper left', fontsize=9)
-    ax.set_title(title or f'{team_name} — Defensive Duels',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Defensive Duels')
     fig.tight_layout()
     return fig
 
@@ -938,8 +937,7 @@ def plot_zone_heatmap(events_df, team_name, tag, league_events_df=None,
                         va='center', fontsize=8, color='#555', zorder=3)
 
     label = tag.replace('_', ' ').title()
-    ax.set_title(title or f'{team_name} — {label} Zones vs League Avg',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — {label} Zones vs League Avg')
     fig.tight_layout()
     return fig
 
@@ -982,8 +980,7 @@ def plot_through_passes(events_df, team_name, title=None):
                          label=f'Accurate ({len(accurate)})')
 
     ax.legend(loc='upper left', fontsize=9)
-    ax.set_title(title or f'{team_name} — Through Passes ({len(tp)})',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Through Passes ({len(tp)})')
     fig.tight_layout()
     return fig
 
@@ -1030,8 +1027,7 @@ def plot_final_third_dribbles(events_df, team_name, title=None):
                           s=50, color=theme.GOOD, edgecolors='white',
                           linewidth=0.5, zorder=3, ax=ax, alpha=0.8)
 
-    ax.set_title(title or f'{team_name} — Dribbles in Final Third ({len(dribbles)})',
-                 fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax, title or f'{team_name} — Dribbles in Final Third ({len(dribbles)})')
     fig.tight_layout()
     return fig
 
@@ -1082,7 +1078,7 @@ def plot_shot_assists_and_dribbles(events_df, team_name, player_name=None,
     fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(20, 8))
 
     # Left pitch: shot assists
-    pitch_l = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR)
+    pitch_l = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR, linewidth=PITCH_LINE_WIDTH)
     pitch_l.draw(ax=ax_l)
 
     if not sa.empty:
@@ -1102,11 +1098,10 @@ def plot_shot_assists_and_dribbles(events_df, team_name, player_name=None,
                             linewidth=0.5, zorder=3, ax=ax_l, alpha=0.8)
 
     who = _short_name(player_name) if player_name else team_name
-    ax_l.set_title(f'{who} — Shot Assists ({len(sa)})',
-                   fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax_l, f'{who} — Shot Assists ({len(sa)})')
 
     # Right pitch: dribbles in final third
-    pitch_r = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR)
+    pitch_r = Pitch(pitch_type='wyscout', pitch_color=PITCH_COLOR, line_color=LINE_COLOR, linewidth=PITCH_LINE_WIDTH)
     pitch_r.draw(ax=ax_r)
 
     # Shade final third
@@ -1143,8 +1138,7 @@ def plot_shot_assists_and_dribbles(events_df, team_name, player_name=None,
     if not all_dribble_attempts.empty:
         ax_r.legend(loc='upper left', fontsize=9)
 
-    ax_r.set_title(f'{who} — Dribbles in Final Third ({len(all_dribble_attempts)})',
-                   fontsize=13, fontweight='bold', pad=8)
+    fig_frame.title(ax_r, f'{who} — Dribbles in Final Third ({len(all_dribble_attempts)})')
 
     fig.tight_layout()
     return fig
@@ -1268,7 +1262,7 @@ def plot_defensive_structure(events_df, team_name, league_events_df=None,
 
     # Draw vertical pitch
     pitch = VerticalPitch(pitch_type='wyscout', pitch_color=PITCH_COLOR,
-                          line_color=LINE_COLOR)
+                          line_color=LINE_COLOR, linewidth=PITCH_LINE_WIDTH)
     fig, ax = pitch.draw(figsize=(6, 10))
 
     # Plot defender circles
@@ -1326,8 +1320,7 @@ def plot_defensive_structure(events_df, team_name, league_events_df=None,
             clip_on=False)
 
     # Subtitle only
-    ax.set_title("Average height of defensive actions",
-                 fontsize=10, color='#666666', pad=8)
+    fig_frame.title(ax, "Average height of defensive actions", scale=0.8)
 
     fig.tight_layout()
     return fig
