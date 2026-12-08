@@ -640,7 +640,7 @@ STATS_CACHE_VERSION = 'v18'  # Bump when stat COLUMNS or cached VALUES change (v
                              # precompute_minutes.combine_season_minutes). v13 percentiles cache served
                              # stale minutes because the percentiles layer early-returns
                              # its disk cache and only this version key invalidates it.
-FIGURE_CACHE_VERSION = 'v11'  # Bump when any DRAWING code behind the cached-PNG figure
+FIGURE_CACHE_VERSION = 'v12'  # Bump when any DRAWING code behind the cached-PNG figure
                              # renderers changes (_render_match_figure_png /
                              # _render_team_figure_png / _render_league_figure_png /
                              # opposition_report._render_opp_figure_png, and
@@ -7091,9 +7091,9 @@ def plot_radar_chart(params, values_raw, values_pct, team_name, title_suffix, co
 
     # A small figure with ordinary type sizes: the pages show a radar in a
     # half-width column, so the type has to be large against the ring.
-    fig_w, fig_h, side = 9.2, 8.7, 4.3            # inches; `side` = the ring's box, centred
+    fig_w, fig_h, side = 10.4, 9.6, 5.5           # inches; `side` = the ring's box, centred
     fig = plt.figure(figsize=(fig_w, fig_h), facecolor=bg)
-    ax = fig.add_axes([0.5 - side / (2 * fig_w), 0.16, side / fig_w, side / fig_h], polar=True, facecolor=bg)
+    ax = fig.add_axes([0.5 - side / (2 * fig_w), 0.13, side / fig_w, side / fig_h], polar=True, facecolor=bg)
     ax.set_ylim(0, 100)
     ax.set_xticks([])
     ax.set_yticks([])
@@ -7122,15 +7122,15 @@ def plot_radar_chart(params, values_raw, values_pct, team_name, title_suffix, co
         ha = 'center' if abs(cx) < 0.30 else ('left' if cx > 0 else 'right')
         detail = f'{raw}  ({_ordinal(round(p))} %-tile)' if not pd.isna(p) else f'{raw}'
         if cy > 0.35:
-            pos = ((0, 17), 'bottom', (0, 0), 'bottom')
+            pos = ((0, 15), 'bottom', (0, 0), 'bottom')
         elif cy < -0.35:
-            pos = ((0, 0), 'top', (0, -18), 'top')
+            pos = ((0, 0), 'top', (0, -16), 'top')
         else:
             pos = ((0, 2), 'bottom', (0, -3), 'top')
         kw = dict(xy=(0.5 + 0.53 * cx, 0.5 + 0.53 * cy), xycoords=ax.transAxes, textcoords='offset points',
                   ha=ha, annotation_clip=False)
-        ax.annotate(str(name), xytext=pos[0], va=pos[1], fontsize=13, fontweight='bold', color=ink, **kw)
-        ax.annotate(detail, xytext=pos[2], va=pos[3], fontsize=11.5, color=soft, **kw)
+        ax.annotate(str(name), xytext=pos[0], va=pos[1], fontsize=12, fontweight='bold', color=ink, **kw)
+        ax.annotate(detail, xytext=pos[2], va=pos[3], fontsize=10.5, color=soft, **kw)
 
     report_date = _as_of_date(league, season)
     _scope = _scope_label(league, season)

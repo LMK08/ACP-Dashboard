@@ -105,7 +105,8 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
   before / after and approved): the axis name and, under it, the value and
   percentile sit OUTSIDE the ring; team name and title top left over a rule
   in the radar's colour; a light fill with an outline and a dot per axis. A
-  small figure (9.2 x 8.7 in) on purpose: the pages show a radar in a
+  compact figure (10.4 x 9.6 in, ring 5.5 in; Lucas asked for smaller type
+  against the ring after the first build): the pages show a radar in a
   half-width column, so the type must be large against the ring. CONTENT
   unchanged (axes, order, angles, values, percentiles, title and footer
   words, colours). Fixed with it: '49%%' (a raw value arrives with its own
