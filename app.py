@@ -641,7 +641,7 @@ STATS_CACHE_VERSION = 'v18'  # Bump when stat COLUMNS or cached VALUES change (v
                              # precompute_minutes.combine_season_minutes). v13 percentiles cache served
                              # stale minutes because the percentiles layer early-returns
                              # its disk cache and only this version key invalidates it.
-FIGURE_CACHE_VERSION = 'v14'  # Bump when any DRAWING code behind the cached-PNG figure
+FIGURE_CACHE_VERSION = 'v15'  # Bump when any DRAWING code behind the cached-PNG figure
                              # renderers changes (_render_match_figure_png /
                              # _render_team_figure_png / _render_league_figure_png /
                              # opposition_report._render_opp_figure_png, and
@@ -5828,14 +5828,12 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
         ('Def Volume', 'raw_resp', 'defensive', '{:.2f}'),
         ('RAPM', 'raw_rapm', 'team', '{:.2f}'),
     ]
-    _RAD_COLORS = {'output': 'green', 'passing': 'orange',
-                    'defensive': 'red', 'dribbling': 'purple',
-                    'team': '#0077b6'}
-    _RAD_LEGEND = [('Output', 'green'),
-                    ('Passing / Creation', 'orange'),
-                    ('Ball Carrying', 'purple'),
-                    ('Defending', 'red'),
-                    ('Team Impact (RAPM)', '#0077b6')]
+    _RAD_COLORS = theme.RADAR_CATEGORY_COLORS
+    _RAD_LEGEND = [('Output', _RAD_COLORS['output']),
+                    ('Passing / Creation', _RAD_COLORS['passing']),
+                    ('Ball Carrying', _RAD_COLORS['dribbling']),
+                    ('Defending', _RAD_COLORS['defensive']),
+                    ('Team Impact (RAPM)', _RAD_COLORS['team'])]
     if career_view:
         # cohort pooled across ALL seasons of this league+role;
         # player point = minutes-weighted career per-90
@@ -5881,11 +5879,11 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
     _vals = [m for _, m, _g, _pv, _mu, _sd, _f, _pop in _rad]
     _figr = plt.figure(figsize=(20, 10))
     try:
-        _figr.patch.set_facecolor((0.95, 0.92, 0.87))
+        _figr.patch.set_facecolor(theme.FIGURE_BG)
         _gsr = GridSpec(1, 2, width_ratios=[2.5, 1.2],
                          figure=_figr)
         _axr = plt.subplot(_gsr[0], polar=True)
-        _axr.set_facecolor((0.99, 0.98, 0.95))
+        _axr.set_facecolor(theme.PAGE_BG)
         _figr.subplots_adjust(top=0.80, bottom=0.08, left=0.03)
         _axr.set_theta_offset(_pi / 2)    # first axis at 12 o'clock
         _axr.set_theta_direction(-1)       # clockwise
@@ -5901,6 +5899,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
         _axr.set_yticklabels(["", "", "", ""],
                                color="grey", size=7)
         _axr.set_ylim(0, 100)
+        fig_frame.style_polar(_axr)
         # per-spoke gridline labels show RAW cohort values at
         # -1σ / mean / +1σ / +2σ (traditional raw mode)
         for _k, (_lbl, _m, _g, _pv, _mu, _sd, _f, _pop) in enumerate(_rad):
@@ -5909,7 +5908,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
                 _axr.text(_ang[_k], _lvl + 3,
                            _f.format(_mu + _sig * _sd),
                            size=7, ha='center', va='bottom',
-                           color='black')
+                           color=theme.FIGURE_INK)
             _axr.text(_ang[_k], 116, _lbl, size=10,
                        ha='center', va='center',
                        color=_RAD_COLORS[_g], fontweight='bold')
@@ -5918,7 +5917,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
         plt.figtext(0.04, 0.95,
                      f"{_e['name']}"
                      + (f" | {_team_lbl}" if _team_lbl else ''),
-                     fontsize=16, color='black', ha='left',
+                     fontsize=16, color=theme.FIGURE_INK, ha='left',
                      weight='bold')
         _disp_mins = (_e['mins_lineup']
                        if pd.notna(_e.get('mins_lineup'))
@@ -5929,7 +5928,9 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
                      + (f" → projection {_e['projection']:.0f}"
                         if pd.notna(_e.get('projection')) else '')
                      + " | Raw per 90 vs role cohort (mean ± 2σ)",
-                     fontsize=12, color='black', ha='left')
+                     fontsize=12, color=theme.FIGURE_INK, ha='left')
+        _figr.add_artist(plt.Line2D([0.04, 0.60], [0.885, 0.885], color=theme.HOME_BLUE, lw=2.6,
+                                    solid_capstyle='butt'))
         _patches = [plt.Line2D([0], [0], color=c, lw=4)
                     for _, c in _RAD_LEGEND]
         _figr.legend(_patches, [l for l, _ in _RAD_LEGEND],
@@ -5942,7 +5943,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
                          figure=_figr)
         for _k, (_lbl, _m, _g, _pv, _mu, _sd, _f, _pop) in enumerate(_rad):
             _axd = plt.subplot(_gsd[_k])
-            _axd.set_facecolor((0.99, 0.98, 0.95))
+            _axd.set_facecolor(theme.PAGE_BG)
             if len(_pop) > 1:
                 sns.kdeplot(_pop, ax=_axd, fill=True,
                              color=_RAD_COLORS[_g], cut=0)
@@ -5956,7 +5957,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
             _axd.set_xticks([_lo, _hi])
             _axd.set_xticklabels([_f.format(_lo), _f.format(_hi)],
                                    fontsize=8)
-            _axd.axvline(_pv, color='blue', linestyle='--')
+            _axd.axvline(_pv, color=theme.FIGURE_INK, linestyle='--')
             _sfx = get_percentile_suffix(int(_pct))
             _axd.text(1.04, 0.5,
                        f"%-tile: {int(_pct)}{_sfx}\n"
@@ -5966,6 +5967,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
             _axd.set_yticks([])
             _axd.set_ylabel('')
             _axd.set_xlabel('')
+            fig_frame.style_strip(_axd)
             _lgd = _axd.get_legend()
             if _lgd is not None:
                 _lgd.remove()
@@ -5982,7 +5984,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
                      f"Engine {_eng_meta.get('rating_version', '')} · "
                      f"Data via Wyscout · @lucaskimball · "
                      f"{datetime.date.today()}",
-                     ha='left', fontsize=9, color='black')
+                     ha='left', fontsize=9, color=theme.FIGURE_INK)
         _buf = io.BytesIO()
         _figr.savefig(_buf, format='png', dpi=110,
                       facecolor=_figr.get_facecolor())
@@ -6023,7 +6025,7 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
     ax.set_xticks(angles[:-1])
     ax.set_xticklabels([])
 
-    category_colors = {'output': 'green', 'passing': 'orange', 'defensive': 'red', 'dribbling': 'purple', 'goalkeeping': 'cyan', 'off_ball_defending': '#7ECE2B'}
+    category_colors = theme.RADAR_CATEGORY_COLORS
 
     if radar_mode == 'raw' and population_data is not None:
         # --- RAW VALUE MODE: scale = mean ± 2σ ---
@@ -6079,7 +6081,7 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
                 else:
                     grid_raw = mean + sig * std
                 grid_label = fmt_val(metric, grid_raw)
-                ax.text(angle_rad, lvl + 3, grid_label, size=7.5, ha='center', va='bottom', color='black')
+                ax.text(angle_rad, lvl + 3, grid_label, size=7.5, ha='center', va='bottom', color=theme.FIGURE_INK)
 
     else:
         # --- PERCENTILE MODE (original behavior) ---
@@ -6105,7 +6107,7 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
         for i, metric in enumerate(metrics):
             angle_rad = angles[i]
             label = fmt_val(metric, player_data[metric].values[0])
-            ax.text(angle_rad, 85, label, size=8, ha='center', va='center', color='blue')
+            ax.text(angle_rad, 85, label, size=8, ha='center', va='center', color=theme.FIGURE_INK)
 
     # Plot metric names (shared by both modes)
     for i, metric in enumerate(metrics):
@@ -6124,13 +6126,14 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
         plt.yticks([25, 50, 75, 100], ["25%", "50%", "75%", "100%"], color="grey", size=7)
     plt.ylim(0, 100)
 
+    fig_frame.style_polar(ax)
     player_name = player_data['playerName'].values[0]
     player_position = player_data['primaryPosition'].values[0]
     player_minutes = player_data['totalMinutes'].values[0]
     player_team = player_data['teamName'].values[0]
 
-    ax.text(-0.1, 1.15, f"{player_name} | {player_team}", size=15, color='black', ha='left', va='top', transform=ax.transAxes, weight='bold')
-    ax.text(-0.1, 1.11, f"{player_position} | {player_minutes:.0f} minutes played", horizontalalignment='left', verticalalignment='top', transform=ax.transAxes, color='black', size=12)
+    ax.text(-0.1, 1.15, f"{player_name} | {player_team}", size=15, color=theme.FIGURE_INK, ha='left', va='top', transform=ax.transAxes, weight='bold')
+    ax.text(-0.1, 1.11, f"{player_position} | {player_minutes:.0f} minutes played", horizontalalignment='left', verticalalignment='top', transform=ax.transAxes, color=theme.FIGURE_INK, size=12)
 
     today = datetime.date.today()
     _season_str = season_label if season_label else SEASON_ID_MAP.get(CURRENT_SEASON_ID, '25-26')
@@ -6138,7 +6141,7 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
     _info_text = f'Stats are per 90 mins \n{_mode_label} \n{_season_str} \nData via Wyscout \n@lucaskimball\nDate: {today}'
     if note:
         _info_text += f'\n{note}'
-    plt.figtext(0.90, 0.90, _info_text, horizontalalignment='left', fontsize=10, color='black')
+    plt.figtext(0.90, 0.90, _info_text, horizontalalignment='left', fontsize=10, color=theme.FIGURE_INK)
     # Build legend dynamically based on which categories are present in the metrics
     _has_off_ball = any(m in OFF_BALL_DEFENDING_METRICS for m in metrics)
     legend_labels = ['Output Metrics', 'Passing Metrics', 'Defensive Metrics', 'Dribbling Metrics', 'Goalkeeping Metrics']
@@ -6168,10 +6171,10 @@ def _create_base_radar_chart(ax, player_data, metrics, position, eligible_groups
                 print(f"Warning: Could not calculate rank for {group}. Error: {e}")
             score_text += f"{group}: {player_score:.2f}{player_rank_str}\n"
 
-    outside_background_color = (0.95, 0.92, 0.87); inside_radar_color = (0.99, 0.98, 0.95); score_box_color = (1.0, 0.99, 0.97)
+    outside_background_color = theme.FIGURE_BG; inside_radar_color = theme.PAGE_BG; score_box_color = theme.PAGE_CARD
     ax.set_facecolor(inside_radar_color)
     if ax.figure: ax.figure.patch.set_facecolor(outside_background_color)
-    plt.figtext(.55, 1, score_text, horizontalalignment='left', verticalalignment='top', fontsize=12, bbox=dict(facecolor=score_box_color, alpha=0.5))
+    plt.figtext(.55, 1, score_text, horizontalalignment='left', verticalalignment='top', fontsize=12, color=theme.FIGURE_INK, bbox=dict(facecolor=score_box_color, edgecolor=theme.GRID))
 
 
 def get_percentile_suffix(value):
@@ -6218,7 +6221,7 @@ def create_radar_with_distributions(player_data, metrics, position, eligible_gro
     
     ax_radar.text(-0.1, 1.065, f"{highest_scoring_group} Template",
                   horizontalalignment='left', verticalalignment='center', transform=ax_radar.transAxes,
-                  fontsize=14, fontweight='bold', color='black')
+                  fontsize=14, fontweight='bold', color=theme.FIGURE_INK)
 
     # --- Distribution Plots ---
     primary_pos_group = POSITION_GROUPS.get(eligible_groups[0], [player_data['primaryPosition'].values[0]])
@@ -6234,12 +6237,12 @@ def create_radar_with_distributions(player_data, metrics, position, eligible_gro
         gs_distributions = GridSpec(len(relevant_metrics), 1, left=0.70, right=0.98, top=0.82, bottom=0.07, hspace=0.7, figure=fig)
         for i, metric in enumerate(relevant_metrics):
             ax_dist = plt.subplot(gs_distributions[i])
-            if metric in OUTPUT_METRICS: color = 'green'
-            elif metric in PASSING_METRICS: color = 'orange'
-            elif metric in DEFENSIVE_METRICS or metric in DEFR_DISPLAY_METRICS: color = 'red'
-            elif metric in DRIBBLING_METRICS: color = 'purple'
-            elif metric in GOALKEEPING_METRICS: color = 'cyan'
-            else: color = 'blue'
+            if metric in OUTPUT_METRICS: color = theme.RADAR_CATEGORY_COLORS['output']
+            elif metric in PASSING_METRICS: color = theme.RADAR_CATEGORY_COLORS['passing']
+            elif metric in DEFENSIVE_METRICS or metric in DEFR_DISPLAY_METRICS: color = theme.RADAR_CATEGORY_COLORS['defensive']
+            elif metric in DRIBBLING_METRICS: color = theme.RADAR_CATEGORY_COLORS['dribbling']
+            elif metric in GOALKEEPING_METRICS: color = theme.RADAR_CATEGORY_COLORS['goalkeeping']
+            else: color = theme.RADAR_CATEGORY_COLORS['team']
             
             valid_relevant_players = relevant_players_data[relevant_players_data[metric].notna()][metric]
             if len(valid_relevant_players) > 1: sns.kdeplot(valid_relevant_players, ax=ax_dist, fill=True, color=color, cut=0)
@@ -6260,10 +6263,10 @@ def create_radar_with_distributions(player_data, metrics, position, eligible_gro
             if min_value == max_value: max_value = min_value + 1.0 # Handle 0 case
             
             ax_dist.set_xlim(min_value, max_value); ax_dist.set_xticks([min_value, max_value]); ax_dist.set_xticklabels([fmt_val(metric, min_value), fmt_val(metric, max_value)], fontsize=8)
-            ax_dist.axvline(player_value, color='blue', linestyle='--')
+            ax_dist.axvline(player_value, color=theme.FIGURE_INK, linestyle='--')
             raw_value = fmt_val(metric, player_value)
             ax_dist.text(1.05, 0.5, f"%-tile: {percentile_rank_int}{suffix}\np/90 value: {raw_value}", transform=ax_dist.transAxes, fontsize=8, verticalalignment='center')
-            ax_dist.set_yticks([]); ax_dist.set_ylabel(""); ax_dist.set_title(""); ax_dist.set_xlabel("");
+            ax_dist.set_yticks([]); ax_dist.set_ylabel(""); ax_dist.set_title(""); ax_dist.set_xlabel(""); fig_frame.style_strip(ax_dist);
             legend = ax_dist.get_legend();
             if legend is not None: legend.remove()
             ax_dist.text(-0.05, 0.5, _metric_display(metric), transform=ax_dist.transAxes, fontsize=9, fontweight='bold', va='center', ha='right')
@@ -6617,7 +6620,7 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
     ax.fill(angles, values_b, color_b, alpha=0.2, zorder=2)
 
     # --- Plot Metric Names and Values (Radius-based) ---
-    category_colors = {'output': 'green', 'passing': 'orange', 'defensive': 'red', 'dribbling': 'purple', 'goalkeeping': 'cyan', 'off_ball_defending': '#7ECE2B'}
+    category_colors = theme.RADAR_CATEGORY_COLORS
 
     def _label(row, metric):
         pct = _cell(row, metric + '_percentile')
@@ -6681,9 +6684,10 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
     score_a = np.nan_to_num(_cell(player_a_data, score_col), nan=0.0)
     score_b = np.nan_to_num(_cell(player_b_data, score_col), nan=0.0)
 
-    outside_background_color = (0.95, 0.92, 0.87); inside_radar_color = (0.99, 0.98, 0.95); score_box_color = (1.0, 0.99, 0.97)
+    outside_background_color = theme.FIGURE_BG; inside_radar_color = theme.PAGE_BG; score_box_color = theme.PAGE_CARD
     ax.set_facecolor(inside_radar_color)
     fig.patch.set_facecolor(outside_background_color)
+    fig_frame.style_polar(ax)
 
     # --- Build the info box line-by-line ---
     box_x = 0.01
@@ -6698,7 +6702,7 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
              fontweight='bold', color=color_a, transform=fig.transFigure)
     fig.text(box_x, box_y_start - (line_height*0.8), f"{player_a_pos} | {player_a_mins:.0f} minutes played",
              horizontalalignment='left', verticalalignment='top', fontsize=font_size_small,
-             color='black', transform=fig.transFigure)
+             color=theme.FIGURE_INK, transform=fig.transFigure)
 
     # Player B (Coffee)
     fig.text(box_x, box_y_start - (line_height*1.8), f"{player_b_name} | {player_b_team}",
@@ -6706,12 +6710,12 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
              fontweight='bold', color=color_b, transform=fig.transFigure)
     fig.text(box_x, box_y_start - (line_height*2.6), f"{player_b_pos} | {player_b_mins:.0f} minutes played",
              horizontalalignment='left', verticalalignment='top', fontsize=font_size_small,
-             color='black', transform=fig.transFigure)
+             color=theme.FIGURE_INK, transform=fig.transFigure)
 
     # Template & Scores
     fig.text(box_x, box_y_start - (line_height*3.8), f"Template: *{position_template}*",
              horizontalalignment='left', verticalalignment='top', fontsize=font_size_small,
-             style='italic', color='black', transform=fig.transFigure)
+             style='italic', color=theme.FIGURE_INK, transform=fig.transFigure)
     fig.text(box_x, box_y_start - (line_height*4.8), f"{player_a_name}: {score_a:.2f}",
              horizontalalignment='left', verticalalignment='top', fontsize=font_size_small,
              fontweight='bold', color=color_a, transform=fig.transFigure)
@@ -6722,7 +6726,7 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
     # Add the background box manually
     box_height = 0.16
     fig.patches.extend([plt.Rectangle((0.005, 0.985 - box_height), 0.18, box_height, # x, y, width, height
-                                      facecolor=score_box_color, alpha=0.5,
+                                      facecolor=score_box_color, edgecolor=theme.GRID,
                                       transform=fig.transFigure, zorder=-1)])
 
     # --- Metric Legend (Top-Right) ---
@@ -6746,7 +6750,7 @@ def plot_comparison_radar(ax, player_a_data, player_b_data, metrics, position_te
         info_text += f'\n{note}'
     fig.text(0.01, 0.01, info_text,
              horizontalalignment='left', verticalalignment='bottom',
-             fontsize=10, color='black', transform=fig.transFigure)
+             fontsize=10, color=theme.FIGURE_INK, transform=fig.transFigure)
 
 # --- Radar Stats Calculation ---
 @st.cache_data(show_spinner=LOADING)

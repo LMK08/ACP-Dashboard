@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import fig_frame
 import sys
 
 
@@ -1527,14 +1528,15 @@ def render():
                     )
                 _fig.update_yaxes(range=[_y_lo - _y_pad, _y_hi + _y_pad])
                 _fig.update_layout(
-                    title=(f"{_viz_metric} distribution by position "
-                            f"group · ≥{min_minutes_filter:.0f} min"),
                     height=460,
-                    margin=dict(t=70, b=30, l=40, r=20),
+                    margin=dict(t=96, b=30, l=40, r=20),
                     showlegend=False,
                 )
                 for _ann in _fig['layout']['annotations']:
                     _ann['font'] = dict(size=11)
+                # the head goes on after the panel labels are sized (it is an annotation too)
+                fig_frame.plotly_head(_fig, f"{_viz_metric} distribution by position "
+                                      f"group · ≥{min_minutes_filter:.0f} min", lift=34)
                 st.plotly_chart(_fig, use_container_width=True)
 
         else:
@@ -1707,14 +1709,15 @@ def render():
                         )
                     _fig.update_yaxes(range=[_y_lo - _y_pad, _y_hi + _y_pad])
                     _fig.update_layout(
-                        title=(f"{_template} · {_viz_metric} distribution "
-                                f"by season · ≥{min_minutes_filter:.0f} min"),
                         height=460,
-                        margin=dict(t=70, b=30, l=40, r=20),
+                        margin=dict(t=96, b=30, l=40, r=20),
                         showlegend=False,
                     )
                     for _ann in _fig['layout']['annotations']:
                         _ann['font'] = dict(size=11)
+                    # the head goes on after the panel labels are sized (it is an annotation too)
+                    fig_frame.plotly_head(_fig, f"{_template} · {_viz_metric} distribution "
+                                          f"by season · ≥{min_minutes_filter:.0f} min", lift=34)
                     st.plotly_chart(_fig, use_container_width=True)
 
     # Always keep the expander open on the Player Analysis page so the

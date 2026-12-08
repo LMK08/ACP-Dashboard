@@ -67,6 +67,15 @@ LEAGUE_COLORS = {'L3': HOME_BLUE, 'Camp': ORANGE}
 CORNER_FAR_POST = '#e9b949'
 CORNER_ZONE_COLORS = {'Short': HOME_BLUE, 'Near Post': ORANGE, 'Middle': OPPONENT,
                       'Far Post': CORNER_FAR_POST, 'Other': CONTEXT}
+# metric categories on the player radars and the ACP Index card (label colour,
+# legend and the distribution strips). Named matplotlib colours until 2026-12.
+CATEGORY_DRIBBLING = '#6a4c93'
+CATEGORY_GOALKEEPING = '#2a9d8f'
+CATEGORY_OFF_BALL = '#7ECE2B'
+CATEGORY_OUTPUT = '#2f7d4f'
+RADAR_CATEGORY_COLORS = {'output': CATEGORY_OUTPUT, 'passing': ORANGE, 'defensive': OPPONENT,
+                         'dribbling': CATEGORY_DRIBBLING, 'goalkeeping': CATEGORY_GOALKEEPING,
+                         'off_ball_defending': CATEGORY_OFF_BALL, 'team': HOME_BLUE}
 
 
 def rgba(hex_colour, alpha):

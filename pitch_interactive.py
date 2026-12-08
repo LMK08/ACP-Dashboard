@@ -502,9 +502,9 @@ def plotly_projection_fan(erows: pd.DataFrame, season_labels: dict,
                    range=[min(ys) - 4, max(ys) + 4],
                    gridcolor='rgba(128,128,128,0.15)', zeroline=False,
                    fixedrange=True),
-        title=dict(text=f'{player_name} — projection outlook',
-                   font=dict(size=14)),
     )
+    fig_frame.plotly_head(fig, f'{player_name} — projection outlook')
+    fig.update_layout(margin_t=max(64, (fig.layout.margin.t or 0)))
     return fig
 
 
@@ -660,8 +660,9 @@ def plotly_projection_overlay(players, season_labels: dict, x_axis: str = 'seaso
                           else 'ACP rating'),
                    range=[min(ys) - 4, max(ys) + 4],
                    gridcolor='rgba(128,128,128,0.15)', zeroline=False, fixedrange=True),
-        title=dict(text='Career & projection', font=dict(size=14)),
     )
+    fig_frame.plotly_head(fig, 'Career & projection')
+    fig.update_layout(margin_t=max(64, (fig.layout.margin.t or 0)))
     return fig, left_out
 
 

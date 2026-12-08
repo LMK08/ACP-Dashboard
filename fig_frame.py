@@ -71,6 +71,26 @@ def style_axes(ax, grid='both'):
         ax.grid(False)
 
 
+def style_polar(ax):
+    """A player radar's ring: the page's lighter ground inside, quiet rings and
+    spokes, no heavy outer line. Touches no value and no label text."""
+    ax.set_facecolor(theme.PAGE_BG)
+    ax.figure.set_facecolor(theme.FIGURE_BG)
+    ax.grid(color=theme.GRID, linewidth=0.9)
+    ax.spines['polar'].set_color(theme.GRID)
+    ax.spines['polar'].set_linewidth(1.6)
+
+
+def style_strip(ax):
+    """One distribution strip beside a radar: open at the top and right, quiet
+    frame, the page's lighter ground."""
+    ax.set_facecolor(theme.PAGE_BG)
+    for side in ('top', 'right', 'left'):
+        ax.spines[side].set_visible(False)
+    ax.spines['bottom'].set_color(theme.GRID)
+    ax.tick_params(colors=theme.PAGE_INK_2, length=0)
+
+
 def plotly_head(fig, text, sub=None, what=None, color=None, name_px=16, lift=0, xshift=0):
     """The same head on a Plotly figure: name in bold with what it shows beside
     it, the caller's sub-line under them, then the rule. Pinned in pixels above

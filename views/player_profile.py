@@ -20,6 +20,7 @@ import sys
 import context_bar
 import eur_interval_ui
 import page_sections
+import fig_frame
 import theme
 
 
@@ -2036,15 +2037,16 @@ def render():
                         )
                     _fig.update_yaxes(range=[_y_lo - _y_pad, _y_hi + _y_pad])
                     _fig.update_layout(
-                        title=f"{chart_y} by season (gold dot = {selected_player_name})",
                         height=420,
-                        margin=dict(t=70, b=30, l=40, r=20),
+                        margin=dict(t=96, b=30, l=40, r=20),
                         showlegend=False,
                     )
                     # Make subplot titles smaller so they fit when there
                     # are 5+ panels.
                     for _ann in _fig['layout']['annotations']:
                         _ann['font'] = dict(size=10)
+                    # the head goes on after the panel labels are sized (it is an annotation too)
+                    fig_frame.plotly_head(_fig, f"{chart_y} by season (gold dot = {selected_player_name})", lift=34)
                     st.plotly_chart(_fig, use_container_width=True)
 
         st.divider()

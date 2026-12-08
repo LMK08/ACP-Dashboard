@@ -1457,12 +1457,7 @@ def plot_defensive_action_heatmap(events_df, player_id, player_name,
     if include_recoveries:
         action_label += ' (incl. recoveries)'
     p90_count = n_actions * p90_scale
-    if title:
-        ax.set_title(title, fontsize=14, fontweight='bold', pad=12)
-    else:
-        ax.set_title(f'{player_name} — {action_label}: {p90_count:.1f}',
-                     fontsize=14, fontweight='bold', pad=12)
-
     _add_attack_direction_arrow(ax)
+    fig_frame.title(ax, title or f'{player_name} — {action_label}: {p90_count:.1f}')
     fig.tight_layout()
     return fig
