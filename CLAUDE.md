@@ -101,6 +101,19 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
   arrow is hidden there only; real changes keep it). Every `@st.cache_*` in
   app.py passes `show_spinner=LOADING` (or False): the default prints the
   function's name to the visitor.
+  TEAM RADARS REDRAWN 2026-12-08 (`app.plot_radar_chart`; Lucas saw the
+  before / after and approved): the axis name and, under it, the value and
+  percentile sit OUTSIDE the ring; team name and title top left over a rule
+  in the radar's colour; a light fill with an outline and a dot per axis. A
+  small figure (9.2 x 8.7 in) on purpose: the pages show a radar in a
+  half-width column, so the type must be large against the ring. CONTENT
+  unchanged (axes, order, angles, values, percentiles, title and footer
+  words, colours). Fixed with it: '49%%' (a raw value arrives with its own
+  '%') and '62th'. NOT changed, his decision pending (2026-12-08 audit):
+  percentiles are ranked after rounding to 2 decimals (ties on the per-shot
+  axes), four set-piece axes are season totals, 'Actions in Box' and
+  'Losses' mean something else under a stage filter, Wyscout's figures are
+  per 90 while the three event axes are per match.
   The player radar (style switch, default, axis names) was left exactly as
   it was: Lucas wants any radar change discussed first (2026-11-13) —
   visuals may be upgraded, content may not change.

@@ -640,7 +640,7 @@ STATS_CACHE_VERSION = 'v18'  # Bump when stat COLUMNS or cached VALUES change (v
                              # precompute_minutes.combine_season_minutes). v13 percentiles cache served
                              # stale minutes because the percentiles layer early-returns
                              # its disk cache and only this version key invalidates it.
-FIGURE_CACHE_VERSION = 'v9'  # Bump when any DRAWING code behind the cached-PNG figure
+FIGURE_CACHE_VERSION = 'v11'  # Bump when any DRAWING code behind the cached-PNG figure
                              # renderers changes (_render_match_figure_png /
                              # _render_team_figure_png / _render_league_figure_png /
                              # opposition_report._render_opp_figure_png, and
@@ -7063,23 +7063,84 @@ def _as_of_date(league=None, season=None):
     return datetime.date.today().strftime('%Y-%m-%d')
 
 
+def _ordinal(n):
+    """'1st', '2nd', '3rd', '11th', '62nd' (the radar used to print '62th')."""
+    n = int(n)
+    if 10 <= n % 100 <= 20:
+        return f'{n}th'
+    return f'{n}' + {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
+
+
 def plot_radar_chart(params, values_raw, values_pct, team_name, title_suffix, color, league=None, season=None):
-    # (This is the full function from the previous step)
-    num_params = len(params); angles = np.linspace(0, 2 * np.pi, num_params, endpoint=False).tolist(); angles += angles[:1]
-    plot_values_pct = values_pct + values_pct[:1]; fig, ax = plt.subplots(figsize=(10, 10), subplot_kw=dict(polar=True))
-    fig.set_facecolor('#f5f1e9'); ax.set_facecolor('#f5f1e9'); ax.set_xticks(angles[:-1]); ax.set_ylim(0, 100)
-    ax.grid(color='gray', linestyle='--', linewidth=0.5); ax.spines['polar'].set_color('gray'); ax.set_yticks([25, 50, 75])
-    ax.set_yticklabels(["25th", "50th", "75th"], color="grey", size=10); ax.set_rlabel_position(angles[0] * 180/np.pi + 10); ax.set_thetagrids([], [])
-    LABEL_DISTANCES = {"xG per Shot": 106, "Crosses": 107, "Directness": 106, "Avg Out-of-Possession Action Height": 108, "Avg In-Possession Action Height": 122, "Final 1/3 Entries": 117, "Shots Against": 106, "xG per Shot Against": 108, "PPDA": 110, "Quick Recoveries": 110, "Goals per Corner": 108, "xG per Corner": 108, "Short Corner %": 108, "Long Throw %": 108, "xG per Long Throw": 110, "xG per FK Delivery": 110, "Penalties": 107, "Non-Pen SP Goals": 112, "Corners": 107, "Long Throws": 108, "First Contact %": 108, "DEFAULT": 115}
-    for angle, param, percentile in zip(angles[:-1], params, values_pct):
-        percentile_val = int(round(percentile, 0)); label_text = f"{param}\n({percentile_val}th %-tile)"; distance = LABEL_DISTANCES.get(param, LABEL_DISTANCES["DEFAULT"])
-        ha_align = 'left' if (np.degrees(angle) > 100 and np.degrees(angle) < 260) else 'right'; ha_align = 'center' if (abs(np.degrees(angle) - 90) < 10 or abs(np.degrees(angle) - 270) < 10) else ha_align
-        ax.text(angle, distance, label_text, ha=ha_align, va='center', size=10)
-    ax.plot(angles, plot_values_pct, color=color, linewidth=2, linestyle='solid'); ax.fill(angles, plot_values_pct, color=color, alpha=0.6)
-    for angle, value_raw, value_pct in zip(angles[:-1], values_raw, values_pct):
-         raw_display = f'{value_raw}%' if '%' in str(value_raw) else f'{value_raw}'; ax.text(angle, 95, raw_display, ha='center', va='top', size=9, weight='bold', bbox=dict(boxstyle="round,pad=0.2", facecolor='white', edgecolor='none', alpha=0.7))
-    footer_text = "@lucaskimball | Data via Wyscout | Values in parentheses are percentile rank vs. other teams in league"; fig.text(0.02, 0.02, footer_text, ha='left', va='bottom', fontsize=9, color='gray')
-    report_date = _as_of_date(league, season); _scope = _scope_label(league, season); full_title = f"{team_name}\n{title_suffix}{(' | ' + _scope) if _scope else ''} (As of: {report_date})"; ax.set_title(full_title, size=18, weight='bold', pad=40)
+    """The team radar (Team Analysis, Opposition Report and its PDF).
+
+    Redrawn 2026-12 (Lucas approved the look; the CONTENT is unchanged: the
+    same axes at the same angles, the same raw values and percentiles, the
+    same title and footer words, the same radar colour). Each axis is
+    labelled outside the ring with its name and, on the line below, its
+    value and percentile; before, the values sat in boxes inside the ring
+    and ran into the names. A raw value arrives as a number or as text that
+    already carries its own '%' (the pages format the share axes): it is
+    printed as given (the old drawing added a second '%': '49%%')."""
+    n = len(params)
+    angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    closed = np.append(angles, angles[0])
+    pct = np.asarray(values_pct, dtype=float)
+    pct_closed = np.append(pct, pct[0])
+    bg, ink, soft, grid = theme.FIGURE_BG, theme.FIGURE_INK, theme.PAGE_INK_2, theme.GRID
+
+    # A small figure with ordinary type sizes: the pages show a radar in a
+    # half-width column, so the type has to be large against the ring.
+    fig_w, fig_h, side = 9.2, 8.7, 4.3            # inches; `side` = the ring's box, centred
+    fig = plt.figure(figsize=(fig_w, fig_h), facecolor=bg)
+    ax = fig.add_axes([0.5 - side / (2 * fig_w), 0.16, side / fig_w, side / fig_h], polar=True, facecolor=bg)
+    ax.set_ylim(0, 100)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.spines['polar'].set_visible(False)
+
+    # rings, spokes and the ring labels
+    theta = np.linspace(0, 2 * np.pi, 361)
+    for r in (25, 50, 75, 100):
+        ax.plot(theta, np.full_like(theta, r), color=grid, lw=1.6 if r == 100 else 0.9, zorder=1)
+    for a in angles:
+        ax.plot([a, a], [0, 100], color=grid, lw=0.8, zorder=1)
+    ring_angle = angles[0] + (angles[1] - angles[0]) / 2 if n > 1 else 0.3
+    for r, lab in ((25, '25th'), (50, '50th'), (75, '75th')):
+        ax.text(ring_angle, r, lab, color=soft, fontsize=9.5, ha='center', va='center', zorder=7,
+                bbox=dict(boxstyle='round,pad=0.15', facecolor=bg, edgecolor='none', alpha=0.85))
+
+    # the shape
+    ax.fill(closed, pct_closed, color=color, alpha=0.30, zorder=3)
+    ax.plot(closed, pct_closed, color=color, lw=2.4, zorder=4, solid_joinstyle='round')
+    ax.scatter(angles, pct, s=46, color=color, edgecolor=bg, linewidth=1.4, zorder=5)
+
+    # labels outside the ring, in axes fractions (the ring is the unit circle
+    # of the axes box), so nothing is clipped and the two lines stay together
+    for a, name, raw, p in zip(angles, params, values_raw, pct):
+        cx, cy = np.cos(a), np.sin(a)
+        ha = 'center' if abs(cx) < 0.30 else ('left' if cx > 0 else 'right')
+        detail = f'{raw}  ({_ordinal(round(p))} %-tile)' if not pd.isna(p) else f'{raw}'
+        if cy > 0.35:
+            pos = ((0, 17), 'bottom', (0, 0), 'bottom')
+        elif cy < -0.35:
+            pos = ((0, 0), 'top', (0, -18), 'top')
+        else:
+            pos = ((0, 2), 'bottom', (0, -3), 'top')
+        kw = dict(xy=(0.5 + 0.53 * cx, 0.5 + 0.53 * cy), xycoords=ax.transAxes, textcoords='offset points',
+                  ha=ha, annotation_clip=False)
+        ax.annotate(str(name), xytext=pos[0], va=pos[1], fontsize=13, fontweight='bold', color=ink, **kw)
+        ax.annotate(detail, xytext=pos[2], va=pos[3], fontsize=11.5, color=soft, **kw)
+
+    report_date = _as_of_date(league, season)
+    _scope = _scope_label(league, season)
+    fig.text(0.05, 0.965, str(team_name).strip(), fontsize=22, fontweight='bold', color=ink, ha='left', va='top')
+    fig.text(0.05, 0.915, f"{title_suffix}{(' | ' + _scope) if _scope else ''} (As of: {report_date})",
+             fontsize=13, color=soft, ha='left', va='top')
+    fig.add_artist(Line2D([0.05, 0.95], [0.88, 0.88], color=color, lw=3, solid_capstyle='butt'))
+    fig.text(0.05, 0.03,
+             "@lucaskimball | Data via Wyscout | Values in parentheses are percentile rank vs. other teams in league",
+             fontsize=9.5, color=soft, ha='left', va='bottom')
     return fig
 
 # --- Corner Analysis Plotting Function (Unchanged) ---
