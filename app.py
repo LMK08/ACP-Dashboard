@@ -640,7 +640,7 @@ STATS_CACHE_VERSION = 'v18'  # Bump when stat COLUMNS or cached VALUES change (v
                              # precompute_minutes.combine_season_minutes). v13 percentiles cache served
                              # stale minutes because the percentiles layer early-returns
                              # its disk cache and only this version key invalidates it.
-FIGURE_CACHE_VERSION = 'v12'  # Bump when any DRAWING code behind the cached-PNG figure
+FIGURE_CACHE_VERSION = 'v13'  # Bump when any DRAWING code behind the cached-PNG figure
                              # renderers changes (_render_match_figure_png /
                              # _render_team_figure_png / _render_league_figure_png /
                              # opposition_report._render_opp_figure_png, and
@@ -7091,9 +7091,9 @@ def plot_radar_chart(params, values_raw, values_pct, team_name, title_suffix, co
 
     # A small figure with ordinary type sizes: the pages show a radar in a
     # half-width column, so the type has to be large against the ring.
-    fig_w, fig_h, side = 10.4, 9.6, 5.5           # inches; `side` = the ring's box, centred
+    fig_w, fig_h, side = 10.4, 8.6, 6.0           # inches; `side` = the ring's box, centred
     fig = plt.figure(figsize=(fig_w, fig_h), facecolor=bg)
-    ax = fig.add_axes([0.5 - side / (2 * fig_w), 0.13, side / fig_w, side / fig_h], polar=True, facecolor=bg)
+    ax = fig.add_axes([0.5 - side / (2 * fig_w), 0.105, side / fig_w, side / fig_h], polar=True, facecolor=bg)
     ax.set_ylim(0, 100)
     ax.set_xticks([])
     ax.set_yticks([])
@@ -7134,11 +7134,11 @@ def plot_radar_chart(params, values_raw, values_pct, team_name, title_suffix, co
 
     report_date = _as_of_date(league, season)
     _scope = _scope_label(league, season)
-    fig.text(0.05, 0.965, str(team_name).strip(), fontsize=22, fontweight='bold', color=ink, ha='left', va='top')
-    fig.text(0.05, 0.915, f"{title_suffix}{(' | ' + _scope) if _scope else ''} (As of: {report_date})",
+    fig.text(0.02, 0.985, str(team_name).strip(), fontsize=22, fontweight='bold', color=ink, ha='left', va='top')
+    fig.text(0.02, 0.932, f"{title_suffix}{(' | ' + _scope) if _scope else ''} (As of: {report_date})",
              fontsize=13, color=soft, ha='left', va='top')
-    fig.add_artist(Line2D([0.05, 0.95], [0.88, 0.88], color=color, lw=3, solid_capstyle='butt'))
-    fig.text(0.05, 0.03,
+    fig.add_artist(Line2D([0.02, 0.98], [0.897, 0.897], color=color, lw=3, solid_capstyle='butt'))
+    fig.text(0.02, 0.012,
              "@lucaskimball | Data via Wyscout | Values in parentheses are percentile rank vs. other teams in league",
              fontsize=9.5, color=soft, ha='left', va='bottom')
     return fig
