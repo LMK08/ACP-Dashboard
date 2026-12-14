@@ -7,8 +7,8 @@ permissions:
 on:
   schedule:
     # Off the hour on purpose: GitHub delays top-of-hour schedules most (7-11 h late by
-    # Nov 2026). This schedule is the BACKUP: two cron-job.org jobs (Lucas's account)
-    # dispatch this workflow at the same times, on time, with a fine-grained token
+    # Nov 2026). This schedule is the BACKUP: a cron-job.org job (Lucas's account)
+    # dispatches this workflow Sun/Mon 05:17 UTC, on time, with a fine-grained token
     # (ACP-Dashboard only, Actions read+write). Setup: ACP_Official/
     # dashboard_update_trigger_setup.md. A second run that finds nothing new
     # commits nothing and the engine rebuild skips.
