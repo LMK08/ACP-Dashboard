@@ -795,8 +795,9 @@ def render():
                                f"{len(_escope)} rated seasons "
                                f"({int(_e['mins_played'])} total minutes). Select a "
                                f"single season for that season's rating."
-                               + (" ACP Rating and Career (as-of) are on the Liga 3 "
-                                  "scale: Campeonato seasons are converted first."
+                               + (" ACP Rating, Projection and Career (as-of) are on "
+                                  "the Liga 3 scale: Campeonato seasons are "
+                                  "converted first."
                                   if bool(_e.get('rating_l3_equiv')) else ""))
                 if _eng_stale:
                     st.caption(f"⏳ Not rated in the selected season — showing "
@@ -823,11 +824,21 @@ def render():
                                   "within-league. 'abs' = Liga-3-equivalent "
                                   "(descriptive league delta)."))
                 if pd.notna(_e.get('projection')):
-                    _proj_note = (f"abs {_e['projection_abs']:.0f}"
-                                  if pd.notna(_e.get('projection_abs'))
-                                  and _e.get('league') == 'CAMP' else None)
+                    if _e.get('projection_l3_equiv') is not None:
+                        # All Seasons: card_row already converted it
+                        _proj_note = ("Liga 3-equivalent"
+                                      if bool(_e.get('projection_l3_equiv')) else None)
+                    else:
+                        _proj_note = (f"abs {_e['projection_abs']:.0f}"
+                                      if pd.notna(_e.get('projection_abs'))
+                                      and _e.get('league') == 'CAMP' else None)
                     _band_txt = (f" ± {_e['band_sd']:.0f}"
                                  if pd.notna(_e.get('band_sd')) else "")
+                    _proj_scale_help = (
+                        "All Seasons: shown as its Liga 3 equivalent (the "
+                        "stricter recruit league delta)."
+                        if _e.get('projection_l3_equiv') is not None else
+                        "'abs' applies the stricter recruit league delta.")
                     if bool(_e.get('projection_live', False)):
                         # live 12-month forward projection (card_scope.card_row)
                         _ec2.metric("Projection (next 12 months)",
@@ -840,16 +851,15 @@ def render():
                                          "curve. Live once his club has played 6 "
                                          "league matches. Band = the role's 1 SD of "
                                          "past next-season forecast error "
-                                         "(conservative for 12 months). 'abs' applies "
-                                         "the stricter recruit league delta.")
+                                         "(conservative for 12 months). "
+                                         + _proj_scale_help)
                     else:
                         _ec2.metric("Projection (next season)",
                                     f"{_e['projection']:.0f}{_band_txt}",
                                     _proj_note, delta_color="off",
                                     help="Career + evidence pull + role age curve. "
                                          "Band = role-specific 1 SD of realized "
-                                         "error. 'abs' applies the stricter "
-                                         "recruit league delta.")
+                                         "error. " + _proj_scale_help)
                 else:
                     _ec2.metric("Projection", "—",
                                 help="No projection (age unknown or below floor).")
@@ -1204,7 +1214,22 @@ def render():
                                     _op_val, _eurcal, w_evidence=_eng_w_ev, mins=_eng_mins, team=current_team)
                                 if _op_rng:
                                     _op_tiles.append(("Likely fee (EUR)", _op_rng))
-                        if _op_e is not None:
+                        # All Seasons: the report's card is the on-screen one
+                        # (Liga 3-equivalent rating and projection, card_row),
+                        # so its tiles read the same row, never the raw
+                        # own-league figures beside a converted card
+                        _op_ce = _card.get('e')
+                        if _op_ce is not None and _op_ce.get('rating_l3_equiv') is not None:
+                            _op_tiles.append(
+                                ("ACP Rating", f"{float(_op_ce['acp_rating']):.0f}"))
+                            if pd.notna(_op_ce.get('projection')):
+                                _op_cb = _op_ce.get('band_sd')
+                                _op_tiles.append(
+                                    ("Projection (12 mo)" if bool(_op_ce.get('projection_live', False))
+                                     else "Projection",
+                                     f"{float(_op_ce['projection']):.0f}"
+                                     + (f" +/- {float(_op_cb):.0f}" if pd.notna(_op_cb) else "")))
+                        elif _op_e is not None:
                             _op_tiles.append(
                                 ("ACP Rating", f"{float(_op_e['acp_rating']):.0f}"))
                             if bool(_op_e.get('projection_now_live', False)):

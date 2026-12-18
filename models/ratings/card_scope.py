@@ -84,7 +84,8 @@ def card_row(eng_df, player_id, active_season_ids):
 
     All Seasons: `e['acp_rating']` and `e['career_asof']` are Liga 3
     equivalents (career_rating_l3); `e['rating_l3_equiv']` is True when a
-    Campeonato season went into them.
+    Campeonato season went into them. `e['projection']` is `projection_abs`
+    there; `e['projection_l3_equiv']` is True when that changed the number.
 
     Row pick: the scope's highest-minutes row. The projection is a single
     player-level forward look anchored to the player's most recent season,
@@ -196,5 +197,15 @@ def card_row(eng_df, player_id, active_season_ids):
             e['proj_delta'] = e['projection'] - float(lr['acp_rating'])
             if 'asof_w_evidence' in lr.index and pd.notna(lr['asof_w_evidence']):
                 e['w_evidence'] = float(lr['asof_w_evidence'])
+    # ALL SEASONS: the projection too is shown on the Liga 3 scale (Lucas
+    # 2026-12-18, "Yes, convert it"): projection_abs, the engine's own Liga 3
+    # figure for it (the recruit league gap, stricter than the rating's
+    # descriptive gap — the two are the engine's, not re-derived here).
+    if e.get('rating_l3_equiv') is not None and pd.notna(e.get('projection')) \
+            and pd.notna(e.get('projection_abs')):
+        # True when a Campeonato-scale projection was converted
+        e['projection_l3_equiv'] = bool(
+            abs(float(e['projection']) - float(e['projection_abs'])) > 1e-9)
+        e['projection'] = float(e['projection_abs'])
     out['e'] = e
     return out

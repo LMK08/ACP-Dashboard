@@ -2422,15 +2422,18 @@ def engine_value_for_player(player_id, season_ids):
 
 
 def _acp_title_projection(e):
-    """The radar card title's projection part. All Seasons shows the rating as
-    a Liga 3 equivalent (card_scope.card_row) while the projection keeps its
-    own league's scale, so for a Campeonato row the two are NOT joined by an
-    arrow (the step would be mostly the league gap): each is named."""
+    """The radar card title's projection part. On All Seasons card_row gives
+    rating AND projection as Liga 3 equivalents; the title says so whenever a
+    Campeonato figure was converted, and never joins two scales by an arrow."""
     if pd.isna(e.get('projection')):
         return ''
-    if bool(e.get('rating_l3_equiv')) and e.get('league') == 'CAMP':
-        return f" (Liga 3-equivalent) | projection {e['projection']:.0f} (Campeonato scale)"
-    return f" → projection {e['projection']:.0f}"
+    proj = f"projection {e['projection']:.0f}"
+    if e.get('rating_l3_equiv') is not None and e.get('projection_l3_equiv') is None:
+        # a projection the engine gave no Liga 3 figure for (none today)
+        return f" (Liga 3-equivalent) | {proj} (own league's scale)"
+    note = (" (both Liga 3-equivalent)"
+            if bool(e.get('rating_l3_equiv')) or bool(e.get('projection_l3_equiv')) else '')
+    return f" → {proj}{note}"
 
 
 def merge_engine_values_into_stats(player_stats_df, season_ids=None, comp_ids=None):

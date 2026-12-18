@@ -39,6 +39,7 @@ def _engine():
 def test_all_seasons_projection_and_age_come_from_the_latest_football_year():
     e = card_scope.card_row(_engine(), 1, None)['e']
     assert e['projection'] == 52.0     # the 2024/25 row, not the larger id
+    assert e['projection_l3_equiv'] is False   # a Liga 3 row: nothing converted
     assert e['age'] == 25.0
     assert e['career_asof'] == 55.0     # latest row is Liga 3: no gap to remove
 
@@ -105,3 +106,11 @@ def test_liga3_only_careers_keep_the_engine_career_rating():
         want = eng.loc[eng['playerId'] == pid, 'acp_rating_career'].iloc[0]
         assert abs(e['acp_rating'] - want) < 1e-6, pid
         assert e['rating_l3_equiv'] is False
+
+
+def test_all_seasons_projection_is_the_liga3_equivalent():
+    eng = _engine().iloc[[0]].assign(projection_abs=33.0)   # Campeonato row
+    e = card_scope.card_row(eng, 1, None)['e']
+    assert e['projection'] == 33.0 and e['projection_l3_equiv'] is True
+    one = card_scope.card_row(eng, 1, [CAMP_2324])['e']     # a single season: own scale
+    assert one['projection'] == 41.0 and 'projection_l3_equiv' not in one.index

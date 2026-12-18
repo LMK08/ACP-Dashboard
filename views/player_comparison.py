@@ -545,7 +545,11 @@ def render():
         _band = f" ± {e['band_sd']:.0f}" if pd.notna(e.get('band_sd')) else ""
         _proj = (f"{e['projection']:.0f}{_band}" if pd.notna(e.get('projection'))
                  else "—")
-        if _proj != "—" and pd.notna(e.get('projection_abs')) and e.get('league') == 'CAMP':
+        if _proj != "—" and e.get('projection_l3_equiv') is not None:
+            # All Seasons: card_row already converted it
+            if bool(e.get('projection_l3_equiv')):
+                _proj += " (Liga 3-equivalent)"
+        elif _proj != "—" and pd.notna(e.get('projection_abs')) and e.get('league') == 'CAMP':
             _proj += f" (abs {e['projection_abs']:.0f})"
         if _proj != "—":
             _proj += " · live, next 12 mo" if bool(e.get('projection_live', False)) else " · next season"

@@ -501,7 +501,9 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
     only about -7.3, both leagues -7.6 to -1.1; Liga 3-only unchanged). A
     single season keeps its own league's scale with the 'abs' note. The
     percentiles on the card are still minutes-weighted within-league
-    figures, and the card's projection keeps its own scale + 'abs' note.
+    figures. The card's PROJECTION on All Seasons is `projection_abs` too
+    (Lucas, same day: "Yes, convert it"; the engine's Liga 3 figure for it,
+    which uses the stricter recruit gap), summer or live.
     All "latest" picks in card_row go by football year. `tests/test_card_scope.py`.
   - **Band:** build_projection writes `band_fwd` on live rows = TODAY's
     role band (G2: the summer projection's role SD of next-season forecast
