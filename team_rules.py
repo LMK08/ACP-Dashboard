@@ -307,3 +307,18 @@ def join_club_tables(*tables):
         combined = pd.merge(combined, extra, left_index=True, right_index=True, how='outer').fillna(0)
     return combined if combined is not None else pd.DataFrame()
 
+
+
+# The 8 x 12 expected-threat grid (rows = pitch width, columns = pitch length,
+# attacking left to right) behind xT / xTOP / xTSP. ONE copy: it was pasted
+# into app.py, views/player_profile.py and process_data.py.
+XT_GRID_ROWS = (
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05),
+    (0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04),
+)

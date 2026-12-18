@@ -92,3 +92,53 @@ def test_events_guard_measures_a_file(tmp_path):
     f = tmp_path / 'ev.parquet'
     pd.DataFrame({'matchId': [1, 1, 2, 3], 'x': [0, 1, 2, 3]}).to_parquet(f)
     assert events_guard.measure(str(f)) == {'matches': 3, 'rows': 4}
+
+
+# ---- engine skip check: the code is part of the fingerprint ----
+def _fp_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'engine_inputs_fp', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                         'scripts', 'engine_inputs_fp.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_engine_code_hash_follows_the_code_and_nothing_else(tmp_path):
+    import subprocess
+    fp = _fp_module()
+    repo = tmp_path / 'r'
+    (repo / 'models' / 'ratings').mkdir(parents=True)
+    (repo / 'models' / 'ratings' / 'build_rating.py').write_text('X = 1\n')
+    (repo / 'models' / 'top.py').write_text('Y = 1\n')
+    (repo / 'models' / 'ratings' / 'out.parquet').write_bytes(b'data')
+    (repo / 'config.yaml').write_text('a: 1\n')
+    (repo / 'league_config.py').write_text('Z = 1\n')
+    (repo / 'app.py').write_text('page = 1\n')
+    git = lambda *a: subprocess.run(['git', *a], cwd=repo, check=True, capture_output=True)
+    git('init', '-q')
+    git('add', '-A')
+    h0 = fp.code_hash(str(repo))
+    assert h0 == fp.code_hash(str(repo))
+    (repo / 'models' / 'ratings' / 'out.parquet').write_bytes(b'rebuilt')     # an engine OUTPUT
+    (repo / 'app.py').write_text('page = 2\n')                                # the app, not the engine
+    (repo / 'models' / 'untracked.py').write_text('W = 1\n')                  # not tracked
+    assert fp.code_hash(str(repo)) == h0
+    (repo / 'models' / 'ratings' / 'build_rating.py').write_text('X = 1\r\n')  # line endings only
+    assert fp.code_hash(str(repo)) == h0
+    (repo / 'models' / 'ratings' / 'build_rating.py').write_text('X = 2\n')
+    h1 = fp.code_hash(str(repo))
+    assert h1 != h0
+    (repo / 'config.yaml').write_text('a: 2\n')
+    assert fp.code_hash(str(repo)) != h1
+
+
+def test_gpa_commit_comes_from_the_environment_or_fails(monkeypatch, tmp_path):
+    fp = _fp_module()
+    monkeypatch.setenv('GPA_SHA', ' abc123 \n')
+    assert fp.gpa_sha() == 'abc123'
+    monkeypatch.delenv('GPA_SHA')
+    monkeypatch.setattr(fp, 'GPA_CHECKOUT', str(tmp_path / 'nowhere'))
+    with pytest.raises(RuntimeError):
+        fp.gpa_sha()

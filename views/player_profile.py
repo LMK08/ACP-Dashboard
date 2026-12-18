@@ -21,6 +21,7 @@ import sys
 import context_bar
 import eur_interval_ui
 import page_sections
+import team_rules     # XT_GRID_ROWS: the one copy of the xT grid
 import fig_frame
 import theme
 
@@ -296,7 +297,8 @@ def render():
     # Enrich match log with per-match xA (xAOP/xASP) and xT (xTOP/xTSP) from raw events
     if not player_match_log_df.empty and not profile_events_df.empty:
         try:
-            _p_events = profile_events_df[profile_events_df['player.name'] == selected_player_name].copy()
+            # by id, never by name: 291 names in the events belong to more than one player
+            _p_events = profile_events_df[profile_events_df['player.id'] == int(selected_player_id)].copy()
             if not _p_events.empty:
                 # Per-match xA: find shot assists, map to shot xG
                 _p_events['shot_event_id'] = np.where(_p_events['shot.xg'].notna(), _p_events['id'], np.nan)
@@ -309,7 +311,7 @@ def render():
                 _match_events['next_shot_id'] = _next_shot_id_by_match(_match_events)
                 _all_shot_xg = _match_events[_match_events['shot.xg'].notna()].set_index('id')['shot.xg'].to_dict()
                 _assists = _match_events[
-                    (_match_events['player.name'] == selected_player_name) &
+                    (_match_events['player.id'] == int(selected_player_id)) &
                     (_match_events.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'shot_assist' in x))
                 ].copy()
                 _assists['xA'] = _assists['next_shot_id'].map(_all_shot_xg)
@@ -324,7 +326,7 @@ def render():
                 _xa_per_match = _xa_per_match.merge(_xa_total, on='matchId', how='left')
 
                 # Per-match xT: calculate from passes/touches/accelerations + set pieces
-                _xt_data = [[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04]]
+                _xt_data = team_rules.XT_GRID_ROWS
                 _xt_grid = np.array(_xt_data); _r, _c = _xt_grid.shape
                 _sp_xt = ['corner', 'free_kick', 'throw_in']
                 _moves = _p_events[_p_events['type.primary'].isin(['pass', 'touch', 'acceleration'] + _sp_xt)].copy()
@@ -356,6 +358,13 @@ def render():
                 _xt_per_match['_date'] = _xt_per_match['matchId'].map(_mid_map)
                 _xt_per_match['_date'] = pd.to_datetime(_xt_per_match['_date'], errors='coerce').apply(lambda x: x.strftime('%Y-%m-%d') if pd.notna(x) else 'N/A')
 
+                # One row per date before the merge, and never the 'N/A' date:
+                # two matches without a date (or on one date) would otherwise
+                # multiply the log's rows.
+                _xa_per_match = (_xa_per_match[_xa_per_match['_date'] != 'N/A']
+                                 .groupby('_date', as_index=False)[['xAOP', 'xASP']].sum())
+                _xt_per_match = (_xt_per_match[_xt_per_match['_date'] != 'N/A']
+                                 .groupby('_date', as_index=False)[['xTOP', 'xTSP']].sum())
                 # Merge into match log
                 player_match_log_df = player_match_log_df.merge(
                     _xa_per_match[['_date', 'xAOP', 'xASP']].rename(columns={'_date': 'Date'}),
@@ -1112,7 +1121,7 @@ def render():
                         if _op_attacking:
                             try:   # shot map
                                 _op_shots = profile_events_df[
-                                    (profile_events_df['player.name'] == selected_player_name)
+                                    (profile_events_df['player.id'] == int(selected_player_id))
                                     & (profile_events_df['type.primary'] == 'shot')].copy()
                                 if not _op_shots.empty:
                                     _op_shots = _op_shots.sort_values(
@@ -2487,7 +2496,7 @@ def render():
         st.subheader("Shot Analysis")
 
         # 1. Get all player events
-        player_events_all = profile_events_df[profile_events_df['player.name'] == selected_player_name].copy()
+        player_events_all = profile_events_df[profile_events_df['player.id'] == int(selected_player_id)].copy()
 
         # 2. Filter for shots (non-penalty) for the map/analysis
         shot_log = player_events_all[

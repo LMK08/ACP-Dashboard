@@ -4,6 +4,7 @@
 import pandas as pd
 import numpy as np
 import team_rules      # the rules the match report shares with the team pages
+import events_store    # which matches to refetch, and the safe replace-by-match merge
 import datetime
 import requests
 from requests.auth import HTTPBasicAuth
@@ -540,134 +541,6 @@ def calculate_player_minutes_and_positions(matches_df, events_df):
     return final_df
 
 
-def calculate_team_corner_stats(events_df, matches_summary_df, selected_team):
-    """Calculates detailed corner kick statistics for a single team for the whole season."""
-    def is_short_corner_by_distance(start_x_w, start_y_w, end_x_w, end_y_w, threshold_m=20):
-        PITCH_LENGTH_M, PITCH_WIDTH_M = 105.0, 68.0
-        if pd.isna(start_x_w) or pd.isna(start_y_w) or pd.isna(end_x_w) or pd.isna(end_y_w): return False
-        distance = np.sqrt(((end_x_w - start_x_w) * (PITCH_LENGTH_M / 100.0))**2 + ((end_y_w - start_y_w) * (PITCH_WIDTH_M / 100.0))**2)
-        return distance <= threshold_m
-    def map_location_to_zone(x, y):
-        if pd.isna(x) or pd.isna(y): return 'Unknown'
-        if x >= 94 and 36 <= y <= 64: return '6Y Box'
-        if 88 <= x < 94 and 36 <= y <= 64: return 'Front Area'
-        if x >= 90 and (21 <= y < 36 or 64 < y <= 79): return 'Near Post'
-        if 83 <= x < 90 and (21 <= y < 36 or 64 < y <= 79): return 'Far Post'
-        if 83 <= x < 88 and 36 <= y <= 64: return 'Middle Area'
-        return 'Back Area'
-
-    team_matches_df = matches_summary_df[(matches_summary_df['homeTeamName'] == selected_team) | (matches_summary_df['awayTeamName'] == selected_team)]
-    total_matches = team_matches_df['matchId'].nunique()
-    if total_matches == 0: return None
-
-    # Use .get() for safer column access
-    events_df['is_corner'] = (events_df.get('type.primary') == 'corner')
-
-    corners_df = events_df[(events_df['is_corner']) & (events_df.get('team.name') == selected_team)].copy()
-    if corners_df.empty: return None
-
-    corner_possession_ids = corners_df['possession.id'].dropna().unique()
-    relevant_events_df = events_df[events_df['possession.id'].isin(corner_possession_ids)].sort_values(by=['possession.id', 'possession.eventIndex'])
-
-    processed_corners = []
-    if not relevant_events_df.empty:
-        # Use try-except for robustness during iteration
-        try:
-            for possession_id, group in relevant_events_df.groupby('possession.id'):
-                corner_event_rows = group[group['is_corner']]
-                if corner_event_rows.empty: continue
-                corner_event = corner_event_rows.iloc[0]
-
-                if corner_event['team.name'] != selected_team: continue
-
-                corner_index = corner_event.get('possession.eventIndex')
-                # Check if corner_index is valid before proceeding
-                if pd.isna(corner_index): continue
-
-                delivery_type = 'Direct Corner'
-                if is_short_corner_by_distance(corner_event.get('location.x'), corner_event.get('location.y'), corner_event.get('pass.endLocation.x'), corner_event.get('pass.endLocation.y')):
-                     delivery_type = 'Short Corner'
-
-                first_contact_event = group[group['possession.eventIndex'] == corner_index + 1].copy()
-                first_contact_zone = 'Unknown'
-                if not first_contact_event.empty:
-                    first_contact_zone = map_location_to_zone(first_contact_event.iloc[0].get('location.x'), first_contact_event.iloc[0].get('location.y'))
-
-                shot_details = {
-                    '1st Contact': {'shots': 0, 'goals': 0, 'xg': 0}, '2nd Contact': {'shots': 0, 'goals': 0, 'xg': 0},
-                    '2nd Phase': {'shots': 0, 'goals': 0, 'xg': 0},
-                }
-                if not first_contact_event.empty and pd.notna(first_contact_event.iloc[0].get('shot.xg')):
-                    event = first_contact_event.iloc[0]
-                    shot_details['1st Contact'].update({'shots': 1, 'goals': 1 if event.get('shot.isGoal') == True else 0, 'xg': event.get('shot.xg', 0)})
-
-                second_contact_event = group[group['possession.eventIndex'] == corner_index + 2].copy()
-                if not second_contact_event.empty and pd.notna(second_contact_event.iloc[0].get('shot.xg')):
-                    event = second_contact_event.iloc[0]
-                    shot_details['2nd Contact'].update({'shots': 1, 'goals': 1 if event.get('shot.isGoal') == True else 0, 'xg': event.get('shot.xg', 0)})
-
-                second_phase_events = group[group['possession.eventIndex'] > corner_index + 2].copy()
-                if not second_phase_events.empty:
-                    # Ensure 'shot.xg' exists before dropping NA
-                    if 'shot.xg' in second_phase_events.columns:
-                        shots_in_phase = second_phase_events.dropna(subset=['shot.xg']).copy()
-                        if not shots_in_phase.empty:
-                            shots_in_phase['isGoal'] = (shots_in_phase.get('shot.isGoal') == True)
-                            shot_details['2nd Phase'].update({'shots': len(shots_in_phase), 'goals': shots_in_phase['isGoal'].sum(), 'xg': shots_in_phase.get('shot.xg', 0).sum()})
-                    else: # Handle case where shot.xg might be missing entirely
-                         shot_details['2nd Phase'].update({'shots': 0, 'goals': 0, 'xg': 0})
-
-
-                processed_corners.append({
-                    'possession.id': possession_id, 'delivery_type': delivery_type, 'first_contact_zone': first_contact_zone,
-                    'shots_1st_contact': shot_details['1st Contact']['shots'], 'goals_1st_contact': shot_details['1st Contact']['goals'], 'xg_1st_contact': shot_details['1st Contact']['xg'],
-                    'shots_2nd_contact': shot_details['2nd Contact']['shots'], 'goals_2nd_contact': shot_details['2nd Contact']['goals'], 'xg_2nd_contact': shot_details['2nd Contact']['xg'],
-                    'shots_2nd_phase': shot_details['2nd Phase']['shots'], 'goals_2nd_phase': shot_details['2nd Phase']['goals'], 'xg_2nd_phase': shot_details['2nd Phase']['xg'],
-                })
-        except Exception as e:
-            print(f"Warning: Error processing corners for {selected_team} - {e}")
-            # Continue processing other teams/data if possible
-
-    results_df = pd.DataFrame(processed_corners)
-    if results_df.empty: return None
-
-    # Build the final DataFrame
-    total_corners = len(results_df)
-    total_xg = results_df[['xg_1st_contact', 'xg_2nd_contact', 'xg_2nd_phase']].sum().sum()
-    corners_per_match = total_corners / total_matches
-    xg_per_90 = total_xg / total_matches
-    xg_per_corner = total_xg / total_corners if total_corners > 0 else 0
-    first_contact_pct = results_df['first_contact_zone'].value_counts(normalize=True).mul(100)
-    total_goals = results_df[['goals_1st_contact', 'goals_2nd_contact', 'goals_2nd_phase']].sum().sum()
-    goals_1st_contact = results_df['goals_1st_contact'].sum()
-    goals_2nd_contact = results_df['goals_2nd_contact'].sum()
-    goals_2nd_phase = results_df['goals_2nd_phase'].sum()
-    total_shots = results_df[['shots_1st_contact', 'shots_2nd_contact', 'shots_2nd_phase']].sum().sum()
-    shots_1st_contact = results_df['shots_1st_contact'].sum()
-    shots_2nd_contact = results_df['shots_2nd_contact'].sum()
-    shots_2nd_phase = results_df['shots_2nd_phase'].sum()
-    delivery_counts = results_df['delivery_type'].value_counts(normalize=True).mul(100)
-
-    corner_stats_data = {
-        "Corners/Match": f"{corners_per_match:.1f}", "Total Corners": total_corners,
-        "Total xG": f"{total_xg:.3f}", "xG/90min": f"{xg_per_90:.2f}", "xG/Corner": f"{xg_per_corner:.3f}",
-        "1st Contact Zone: 6Y Box %": f"{first_contact_pct.get('6Y Box', 0):.1f}",
-        "1st Contact Zone: Front Area %": f"{first_contact_pct.get('Front Area', 0):.1f}",
-        "1st Contact Zone: Near Post %": f"{first_contact_pct.get('Near Post', 0):.1f}",
-        "1st Contact Zone: Far Post %": f"{first_contact_pct.get('Far Post', 0):.1f}",
-        "1st Contact Zone: Middle Area %": f"{first_contact_pct.get('Middle Area', 0):.1f}",
-        "1st Contact Zone: Back Area %": f"{first_contact_pct.get('Back Area', 0):.1f}",
-        "Total Goals": int(total_goals),
-        "Goals (1st Contact)": int(goals_1st_contact), "Goals (2nd Contact)": int(goals_2nd_contact), "Goals (2nd Phase)": int(goals_2nd_phase),
-        "Total Shots": int(total_shots),
-        "Shots (1st Contact)": int(shots_1st_contact), "Shots (2nd Contact)": int(shots_2nd_contact), "Shots (2nd Phase)": int(shots_2nd_phase),
-        "Short Corner %": f"{delivery_counts.get('Short Corner', 0):.1f}",
-        "Direct Corner %": f"{delivery_counts.get('Direct Corner', 0):.1f}",
-    }
-    corner_stats_df = pd.DataFrame.from_dict({selected_team: corner_stats_data}, orient='columns') # Team as column directly
-    corner_stats_df.index.name = "Corner Kicks"
-    
-    return corner_stats_df
 
 
 # ==============================================================================
@@ -1560,14 +1433,15 @@ def calculate_match_data(match_df, home_team, away_team):
                         _is_sp = _player_assists['type.primary'].isin(_sp_types)
                         _xa_sp = float(_pa_xa[_is_sp].sum()) if _is_sp.any() else 0.0
                         _xa_op = float(_pa_xa[~_is_sp].sum()) if (~_is_sp).any() else 0.0
-                except Exception:
-                    pass
+                except Exception as _xa_err:
+                    # shown as '-' for this player; say so instead of hiding it
+                    print(f"         ⚠️ xA failed for {player}: {type(_xa_err).__name__}: {_xa_err}")
 
                 # Per-match xT (split into xTOP/xTSP)
                 _xt_op = 0.0; _xt_sp = 0.0
                 try:
                     _sp_xt_types = ['corner', 'free_kick', 'throw_in']
-                    _xt_data = [[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04]]
+                    _xt_data = team_rules.XT_GRID_ROWS
                     _xt_grid = np.array(_xt_data); _xr, _xc = _xt_grid.shape
                     _pmoves = player_events[player_events['type.primary'].isin(['pass', 'touch', 'acceleration'] + _sp_xt_types)].copy()
                     _suc_p = (_pmoves['type.primary'] == 'pass') & (_pmoves.get('pass.accurate') == True)
@@ -1588,8 +1462,8 @@ def calculate_match_data(match_df, home_team, away_team):
                             _is_sp_xt = _pmoves['type.primary'].isin(_sp_xt_types).values
                             _xt_sp = float(_xt_vals[_pos_mask & _is_sp_xt].sum())
                             _xt_op = float(_xt_vals[_pos_mask & ~_is_sp_xt].sum())
-                except Exception:
-                    pass
+                except Exception as _xt_err:
+                    print(f"         ⚠️ xT failed for {player}: {type(_xt_err).__name__}: {_xt_err}")
 
                 player_stats_list.append({
                     "Player": player, "Minutes": minutes_display,
@@ -1816,6 +1690,14 @@ def main():
     except Exception as _e:
         print(f"   (could not read match_minutes sentinels: {_e})")
     print(f"   {len(new_match_ids)} new played matches need event fetching.")
+    # Wyscout revises a match's events for days after it is played: fetch the
+    # stored matches of the last days again; the merge replaces them by
+    # matchId (events_store.py). A failed refetch keeps the stored rows.
+    refetch_ids = events_store.refetch_match_ids(played_matches, cached_match_ids)
+    if refetch_ids:
+        print(f"   {len(refetch_ids)} stored matches of the last {events_store.REFETCH_DAYS} days "
+              f"are fetched again (Wyscout revises events after a match).")
+        new_match_ids = list(new_match_ids) + refetch_ids
 
     # TEST_LIMIT: set env var to cap new matches per competition (e.g. TEST_FETCH_LIMIT=10)
     test_limit = int(os.environ.get('TEST_FETCH_LIMIT', 0))
@@ -1885,38 +1767,18 @@ def main():
             del new_events_df  # Free memory
 
             if has_cache:
-                # Merge parquet files using pyarrow — never load both into pandas
-                # New events are for match IDs NOT in cache, so no dedup needed.
-                print("Merging cached + new events via pyarrow (append-only)...")
-                import pyarrow as pa
-
-                cached_table = pq.read_table('raw_events.parquet')
-                new_table = pq.read_table('_new_events_tmp.parquet')
-
-                # Build a unified schema: start with cached types, add new-only columns
-                target_fields = {f.name: f for f in cached_table.schema}
-                for field in new_table.schema:
-                    if field.name not in target_fields:
-                        target_fields[field.name] = field
-                target_schema = pa.schema(list(target_fields.values()))
-
-                # Add missing columns as null to each table, then cast types
-                for field in target_schema:
-                    if field.name not in cached_table.schema.names:
-                        cached_table = cached_table.append_column(
-                            field, pa.nulls(cached_table.num_rows, type=field.type))
-                    if field.name not in new_table.schema.names:
-                        new_table = new_table.append_column(
-                            field, pa.nulls(new_table.num_rows, type=field.type))
-
-                # Reorder columns to match target schema, then cast types
-                cached_table = cached_table.select(target_schema.names).cast(target_schema, safe=False)
-                new_table = new_table.select(target_schema.names).cast(target_schema, safe=False)
-                merged = pa.concat_tables([cached_table, new_table])
-                del cached_table, new_table  # Free before writing
-                pq.write_table(merged, 'raw_events.parquet', compression='zstd')
-                print(f"   Merged: {merged.num_rows:,} total rows")
-                del merged
+                # stored + new, the new rows replacing a refetched match's
+                # stored rows; safe casts, written atomically (events_store.py)
+                print("Merging cached + new events via pyarrow (replace by matchId)...")
+                _m = events_store.merge_events('raw_events.parquet', '_new_events_tmp.parquet')
+                print(f"   Merged: {_m['rows']:,} total rows. {_m['new_matches']} new matches, "
+                      f"{_m['replaced_matches']} stored matches replaced by a revised version "
+                      f"({_m['replaced_rows']:,} stored rows), {_m['unchanged_matches']} refetched and unchanged"
+                      f"{'' if _m['written'] else ' (file not rewritten)'}")
+                if _m['replaced_ids']:
+                    # the app's count-stamped season caches read this (events_store.note_revision)
+                    _sm = all_matches_summary_df.set_index('matchId')['seasonId']
+                    events_store.note_revision([_sm.get(m) for m in _m['replaced_ids']])
             else:
                 os.rename('_new_events_tmp.parquet', 'raw_events.parquet')
 
@@ -1983,8 +1845,11 @@ def main():
         if match_events_df.empty:
             print(f"  -> ℹ️ Info: No event data for match {match_id}. Skipping stats.")
             if not _had_tables:      # never replace tables we have with nothing
+                # NOT stamped: a stamped placeholder counts as computed and a
+                # finished season's match would stay empty when its events
+                # arrive later. Unstamped, it is tried again (no events = no cost).
                 all_match_data[match_id] = {'team_stats': {}, 'player_stats': {'home': pd.DataFrame(), 'away': pd.DataFrame()},
-                                            'stats_version': MATCH_STATS_VERSION}
+                                            'stats_version': None}
             continue
 
         match_data = calculate_match_data(match_events_df, home_team, away_team)

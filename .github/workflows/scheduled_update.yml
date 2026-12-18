@@ -196,6 +196,7 @@ jobs:
           git add -f models/value/transfers.parquet
           git add -f models/coaches/*.parquet
           git add -f *.pkl
+          [ -f events_revision.json ] && git add -f events_revision.json || true
 
           if [ -n "$(git status --porcelain)" ]; then
             echo "New data found. Committing and pushing..."

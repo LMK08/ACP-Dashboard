@@ -12,6 +12,7 @@ import streamlit as st
 import pandas as pd
 from event_tags import TagIndex
 import team_rules
+import events_store   # revision(season): a refetch replaced that season's events
 import numpy as np
 import pickle
 import logging
@@ -664,8 +665,16 @@ def _write_cache_meta(cache_path, fingerprint):
     try:
         with open(_cache_meta_path(cache_path), 'w') as f:
             json.dump(fingerprint, f)
-    except Exception:
-        pass
+    except Exception as e:
+        # A cache whose stamp could not be written cannot be checked later:
+        # with an older stamp beside it it is recomputed on every load, with
+        # none it is trusted for ever. Remove both, so it is built again.
+        logger.warning(f"cache stamp not written for {cache_path} ({e}): removing the cache file")
+        for _p in (_cache_meta_path(cache_path), cache_path):
+            try:
+                os.remove(_p)
+            except OSError:
+                pass
 
 
 def _cache_is_stale(cache_path, fingerprint):
@@ -1610,6 +1619,14 @@ def load_player_engine():
                 lambda p: PLAYER_ID_ALIASES.get(int(p), int(p))
                 if p is not None and not pd.isna(p) else p
             ).astype('Int64')
+            # two ids of one player with a row in the SAME season would give
+            # him two rows after the remap: keep the one with more minutes
+            _dup = df.duplicated(['playerId', 'seasonId'], keep=False)
+            if _dup.any():
+                logger.warning(f"engine: {int(_dup.sum())} rows share (playerId, seasonId) after the "
+                               f"alias remap; keeping the row with more minutes")
+                df = (df.sort_values('mins_played', kind='stable', na_position='first')
+                        .drop_duplicates(['playerId', 'seasonId'], keep='last').sort_index())
         # Engine projected value (EUR), computed ONCE here so the bio
         # headline and the analysis tables can never drift. The maths —
         # percentile of projection_abs within the projection universe x
@@ -2490,7 +2507,8 @@ def merge_engine_values_into_stats(player_stats_df, season_ids=None, comp_ids=No
     had_index = df.index.name == 'playerId'
     if had_index:
         df = df.reset_index()
-    df['playerId'] = pd.to_numeric(df['playerId'], errors='coerce').astype('Int64')
+    # assign, not df[...] = : the caller's frame must not change type under it
+    df = df.assign(playerId=pd.to_numeric(df['playerId'], errors='coerce').astype('Int64'))
     df = df.merge(out, on='playerId', how='left')
     if had_index:
         df = df.set_index('playerId')
@@ -3517,181 +3535,6 @@ def _next_shot_id_by_match(events_df):
     return events_df.groupby('matchId')['shot_event_id'].bfill().reindex(events_df.index)
 
 
-def calculate_player_profile_stats(_raw_events_df, _player_minutes_df):
-    """
-    A new, streamlined function to calculate ONLY the key stats for player profiles.
-    Calculates: npxG, xA, xT, Progressive Passes, Deep Completions, and GK Stats.
-    """
-    print("--- STARTING: Streamlined player profile stats ---")
-    
-    events_df = _raw_events_df.copy()
-    # Start with our base player list
-    combined_df = _player_minutes_df.copy()
-
-    # Ensure player.id is int for all merging
-    events_df['player.id'] = pd.to_numeric(events_df['player.id'], errors='coerce')
-    events_df = events_df.dropna(subset=['player.id'])
-    events_df['player.id'] = events_df['player.id'].astype(int)
-
-    # --- 1. Calculate npxG, xAOP, xASP ---
-    print("Step 1: Calculating npxG, xAOP, xASP...")
-    try:
-        shots_df = events_df[
-            (events_df['shot.xg'].notna()) &
-            (events_df['type.primary'] != 'penalty')
-        ].copy()
-        npxg_totals = shots_df.groupby('player.id')['shot.xg'].sum().reset_index().rename(columns={'shot.xg': 'npxG'})
-
-        events_df['shot_event_id'] = np.where(events_df['shot.xg'].notna(), events_df['id'], np.nan)
-        events_df['next_shot_id'] = _next_shot_id_by_match(events_df)
-        shot_xg_map = events_df[events_df['shot.xg'].notna()].set_index('id')['shot.xg'].to_dict()
-
-        assists_df = events_df[events_df.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'shot_assist' in x)].copy()
-        assists_df['xA'] = assists_df['next_shot_id'].map(shot_xg_map)
-        set_piece_types = ['corner', 'free_kick', 'throw_in', 'goal_kick']
-        assists_df['assist_type'] = np.where(assists_df['type.primary'].isin(set_piece_types), 'xASP', 'xAOP')
-        
-        xa_split_totals = assists_df.groupby(['player.id', 'assist_type'])['xA'].sum()
-        xa_final_df = xa_split_totals.unstack(fill_value=0).reset_index()
-
-        final_stats_df = pd.merge(npxg_totals, xa_final_df, on='player.id', how='outer')
-        combined_df = pd.merge(combined_df, final_stats_df, left_on='playerId', right_on='player.id', how='left')
-        if 'player.id' in combined_df.columns: combined_df = combined_df.drop(columns=['player.id'])
-    except Exception as e:
-        print(f"  -> ❌ ERROR (Step 1): {e}")
-
-    # --- 2. Calculate Deep Completions and Progressive Passes ---
-    print("Step 2: Calculating Deep Completions and Progressive Passes...")
-    try:
-        passes_df = events_df[
-            (events_df['type.primary'] == 'pass') & (events_df.get('pass.accurate') == True)
-        ].dropna(subset=['location.x', 'pass.endLocation.x', 'player.id']).copy()
-        
-        passes_df['end_x_m'] = passes_df['pass.endLocation.x'] * 1.05
-        passes_df['end_y_m'] = passes_df['pass.endLocation.y'] * 0.68
-        passes_df['dist_to_goal_center'] = np.sqrt((passes_df['end_x_m'] - 105)**2 + (passes_df['end_y_m'] - 34)**2)
-        passes_df['is_cross'] = passes_df.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'cross' in x)
-        passes_df['is_deep_completion'] = (passes_df['dist_to_goal_center'] <= 20) & (passes_df['is_cross'] == False)
-        deep_completions = passes_df.groupby('player.id')['is_deep_completion'].sum().reset_index().rename(columns={'is_deep_completion': 'Deep Completions'})
-
-        start_x = passes_df['location.x']; end_x = passes_df['pass.endLocation.x']
-        cond1 = (start_x < 50) & (end_x < 50) & (end_x - start_x >= 30)
-        cond2 = (start_x < 50) & (end_x >= 50) & (end_x - start_x >= 15)
-        cond3 = (start_x >= 50) & (end_x >= 50) & (end_x - start_x >= 10)
-        passes_df['is_progressive_pass'] = cond1 | cond2 | cond3
-        progressive_passes = passes_df.groupby('player.id')['is_progressive_pass'].sum().reset_index().rename(columns={'is_progressive_pass': 'Progressive Passes'})
-
-        new_metrics_df = pd.merge(deep_completions, progressive_passes, on='player.id', how='outer')
-        combined_df = pd.merge(combined_df, new_metrics_df, left_on='playerId', right_on='player.id', how='left')
-        if 'player.id' in combined_df.columns: combined_df = combined_df.drop(columns=['player.id'])
-    except Exception as e:
-        print(f"  -> ❌ ERROR (Step 2): {e}")
-
-    # --- 3. Calculate Goalkeeper Stats ---
-    print("Step 3: Calculating Goalkeeper stats...")
-    try:
-        gk_ids = events_df[events_df.get('player.position') == 'GK']['player.id'].dropna().unique().astype(int)
-        gk_events_df = events_df[events_df['player.id'].isin(gk_ids)].copy()
-        
-        shots_faced_df = events_df[(events_df.get('type.primary') == 'shot') & (events_df.get('shot.onTarget') == True) & (events_df.get('shot.goalkeeper.id').notna())].copy()
-        shots_faced_df['shot.goalkeeper.id'] = shots_faced_df['shot.goalkeeper.id'].astype(int)
-        gk_shot_stopping_stats = shots_faced_df.groupby('shot.goalkeeper.id').agg(shotsOnTargetAgainst=('shot.isGoal', 'count'), goalsConceded=('shot.isGoal', 'sum'), psxG_faced=('shot.postShotXg', 'sum')).reset_index().rename(columns={'shot.goalkeeper.id': 'player.id'})
-        if not gk_shot_stopping_stats.empty:
-            gk_shot_stopping_stats['goalsPrevented'] = gk_shot_stopping_stats['psxG_faced'] - gk_shot_stopping_stats['goalsConceded']
-            gk_shot_stopping_stats['goalsPreventedPerSOT'] = (gk_shot_stopping_stats['goalsPrevented'] / gk_shot_stopping_stats['shotsOnTargetAgainst']).fillna(0)
-            gk_shot_stopping_stats['savePercentage'] = ((gk_shot_stopping_stats['shotsOnTargetAgainst'] - gk_shot_stopping_stats['goalsConceded']) / gk_shot_stopping_stats['shotsOnTargetAgainst'] * 100).fillna(0)
-        else:
-            gk_shot_stopping_stats = gk_shot_stopping_stats.reindex(columns=['player.id', 'shotsOnTargetAgainst', 'goalsConceded', 'psxG_faced', 'goalsPrevented', 'goalsPreventedPerSOT', 'savePercentage']).fillna(0)
-
-        exits = gk_events_df[gk_events_df['type.primary'] == 'goalkeeper_exit'].groupby('player.id').size().reset_index(name='exits')
-        recoveries_gk = gk_events_df[gk_events_df.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'recovery' in x)].groupby('player.id').size().reset_index(name='recoveries_gk')
-        gk_passes = gk_events_df[gk_events_df['type.primary'] == 'pass']
-        passes_total_gk = gk_passes.groupby('player.id').size().reset_index(name='passes_gk')
-        passes_succ_gk = gk_passes[gk_passes['pass.accurate'] == True].groupby('player.id').size().reset_index(name='passesSuccessful_gk')
-        long_passes_total_gk = gk_passes[gk_passes.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'long_pass' in x)].groupby('player.id').size().reset_index(name='longPasses_gk')
-        long_passes_succ_gk = gk_passes[gk_passes.get('type.secondary', pd.Series(dtype='object')).apply(lambda x: isinstance(x, (list, np.ndarray)) and 'long_pass' in x) & (gk_passes['pass.accurate'] == True)].groupby('player.id').size().reset_index(name='longPassesSuccessful_gk')
-
-        gk_report_df = pd.DataFrame({'player.id': gk_ids}); gk_report_df = pd.merge(gk_report_df, gk_shot_stopping_stats, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, exits, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, recoveries_gk, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, passes_total_gk, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, passes_succ_gk, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, long_passes_total_gk, on='player.id', how='left'); gk_report_df = pd.merge(gk_report_df, long_passes_succ_gk, on='player.id', how='left')
-        
-        # Add % stats
-        gk_report_df['Passes successful %'] = (gk_report_df['passesSuccessful_gk'] / gk_report_df['passes_gk'] * 100).fillna(0)
-        gk_report_df['Long passes successful %'] = (gk_report_df['longPassesSuccessful_gk'] / gk_report_df['longPasses_gk'] * 100).fillna(0)
-
-        combined_df = pd.merge(combined_df, gk_report_df, left_on='playerId', right_on='player.id', how='left')
-        if 'player.id' in combined_df.columns: combined_df = combined_df.drop(columns=['player.id'])
-    except Exception as e:
-        print(f"  -> ❌ ERROR (Step 3): {e}")
-
-    # --- 4. Calculate xT (Expected Threat) ---
-    print("Step 4: Calculating Expected Threat (xT)...")
-    try:
-        xt_data_from_image = [[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05], [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04]]
-        xt_grid = np.array(xt_data_from_image); rows, cols = xt_grid.shape
-        _sp_types = ['corner', 'free_kick', 'throw_in']
-        move_df = events_df[events_df['type.primary'].isin(['pass', 'touch', 'acceleration'] + _sp_types)].copy()
-        successful_pass = (move_df['type.primary'] == 'pass') & (move_df.get('pass.accurate') == True)
-        other_successful_moves = move_df['type.primary'].isin(['touch', 'acceleration'] + _sp_types)
-        move_df = move_df[successful_pass | other_successful_moves]
-        move_df['start_x'] = move_df['location.x']; move_df['start_y'] = move_df['location.y']
-        _is_pass_like = move_df['type.primary'].isin(['pass'] + _sp_types)
-        move_df['end_x'] = np.where(_is_pass_like, move_df.get('pass.endLocation.x'), move_df.get('carry.endLocation.x'))
-        move_df['end_y'] = np.where(_is_pass_like, move_df.get('pass.endLocation.y'), move_df.get('carry.endLocation.y'))
-        move_df = move_df.dropna(subset=['end_x', 'end_y', 'player.id'])
-
-        # Vectorized xT zone calculation (much faster than apply)
-        move_df['start_col'] = np.clip((move_df['start_x'] / 100 * cols).astype(float).fillna(0).astype(int), 0, cols - 1)
-        move_df['start_row'] = np.clip((move_df['start_y'] / 100 * rows).astype(float).fillna(0).astype(int), 0, rows - 1)
-        move_df['end_col'] = np.clip((move_df['end_x'] / 100 * cols).astype(float).fillna(0).astype(int), 0, cols - 1)
-        move_df['end_row'] = np.clip((move_df['end_y'] / 100 * rows).astype(float).fillna(0).astype(int), 0, rows - 1)
-
-        # Vectorized xT lookup using numpy advanced indexing
-        move_df['xt_start'] = xt_grid[move_df['start_row'].values, move_df['start_col'].values]
-        move_df['xt_end'] = xt_grid[move_df['end_row'].values, move_df['end_col'].values]
-        move_df['xT'] = move_df['xt_end'] - move_df['xt_start']
-        successful_threat = move_df[move_df['xT'] > 0]
-        player_xt = successful_threat.groupby('player.id')['xT'].sum().reset_index()
-        combined_df = pd.merge(combined_df, player_xt, left_on='playerId', right_on='player.id', how='left')
-        if 'player.id' in combined_df.columns: combined_df = combined_df.drop(columns=['player.id'])
-
-        # Split xT into open play (xTOP) and set piece (xTSP)
-        # xTSP = xT from throw-ins, corners, free kicks only. Everything else = xTOP.
-        successful_threat = successful_threat.copy()
-        successful_threat['xt_type'] = np.where(
-            successful_threat['type.primary'].isin(_sp_types), 'xTSP', 'xTOP'
-        )
-        xt_split = successful_threat.groupby(['player.id', 'xt_type'])['xT'].sum()
-        xt_split_df = xt_split.unstack(fill_value=0).reset_index()
-        combined_df = pd.merge(combined_df, xt_split_df, left_on='playerId', right_on='player.id', how='left')
-        if 'player.id' in combined_df.columns: combined_df = combined_df.drop(columns=['player.id'])
-    except Exception as e:
-        print(f"  -> ❌ ERROR (Step 4): {e}")
-
-    # --- 5. Normalize to Per 90 ---
-    print("Step 5: Normalizing stats to per 90...")
-    combined_df = combined_df.fillna(0)
-    
-    # Define only the metrics we just calculated
-    metrics_to_normalize = [
-        'npxG', 'xAOP', 'xASP', 'xT', 'xTOP', 'xTSP', 'Deep Completions', 'Progressive Passes',
-        'shotsOnTargetAgainst', 'goalsConceded', 'psxG_faced', 'goalsPrevented', 'exits',
-        'recoveries_gk', 'passes_gk', 'passesSuccessful_gk', 'longPasses_gk', 'longPassesSuccessful_gk'
-    ]
-    # Get only the metrics that actually exist in the df
-    existing_metrics_to_normalize = [m for m in metrics_to_normalize if m in combined_df.columns]
-    
-    combined_df['totalMinutes'] = pd.to_numeric(combined_df['totalMinutes'], errors='coerce').fillna(0)
-    minutes_gt_0 = combined_df['totalMinutes'] > 0
-    
-    for metric in existing_metrics_to_normalize:
-        combined_df[metric] = pd.to_numeric(combined_df[metric], errors='coerce').fillna(0)
-        combined_df[metric] = np.where(
-            minutes_gt_0,
-            (combined_df[metric].astype(float) / combined_df['totalMinutes']) * 90,
-            0
-        )
-
-    print("--- FINISHED: Streamlined player stats ---")
-    return combined_df.fillna(0)
 
 
 @st.cache_data(ttl=600, show_spinner=LOADING)
@@ -4456,37 +4299,10 @@ def calculate_and_merge(base_df, events_df, stat_name, primary_type=None, bool_c
     base_df = base_df.merge(stat_series, left_index=True, right_index=True, how='left')
     return base_df
 
-# --- NEW Helper for Robust List Checking ---
-def calculate_and_merge_list(base_df, events_df, stat_name, tag_to_find, primary_type=None, and_condition=None):
-    """
-    Robust helper to count stats by checking for a tag in the 'type.secondary' list.
-    """
-    # Base condition: Check if the tag is in the list (if the list exists)
-    condition = events_df.get('type.secondary', pd.Series(dtype='object')).apply(
-        lambda x: isinstance(x, (list, np.ndarray)) and tag_to_find in x
-    )
-    
-    if primary_type:
-        condition &= (events_df.get('type.primary') == primary_type)
-        
-    if and_condition is not None:
-        # Align indices before combining conditions
-        and_condition_aligned = and_condition.reindex(condition.index, fill_value=False)
-        condition = condition & and_condition_aligned
-        
-    # --- THIS IS THE FIX ---
-    # We must pass 'primary_type' and the 'condition' as a 'bool_condition'
-    # to the main helper function.
-    return calculate_and_merge(
-        base_df, 
-        events_df, 
-        stat_name, 
-        primary_type=primary_type, # <-- Pass the primary_type
-        bool_condition=condition   # <-- Pass the condition as a bool_condition
-    )
 
-@st.cache_data(show_spinner=LOADING)
-
+# NOT cached (2026-12): its one caller, calculate_all_player_stats, is cached
+# on the scope. A cache here hashed a whole copy of the scope's events on
+# every call and kept another copy per scope, with no limit.
 def add_custom_dribble_success(events_df):
     """
     Applies custom logic to determine if a dribble was successful.
@@ -5020,7 +4836,7 @@ def calculate_all_player_stats(_raw_events_df, _player_minutes_df, season_id=Non
         base_df = base_df.merge(_area_series, left_index=True, right_index=True, how='left')
 
         # -- Build xT grid (used for both Expected xT and opposition xT calculations) --
-        _xt_data = [[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.04,0.11,0.26,0.26],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.05,0.06,0.06],[0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.03,0.04,0.05,0.05],[0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.03,0.03,0.04,0.04]]
+        _xt_data = team_rules.XT_GRID_ROWS
         _xt_grid = np.array(_xt_data)
         _xt_rows, _xt_cols = _xt_grid.shape
 
@@ -5239,7 +5055,7 @@ def calculate_all_player_stats(_raw_events_df, _player_minutes_df, season_id=Non
     base_df = base_df.merge(new_metrics_df.set_index('player.id'), left_index=True, right_index=True, how='left')
     
     # -- xT --
-    xt_data_from_image = [[0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.04, 0.11, 0.26, 0.26], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.05, 0.06, 0.06], [0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.05], [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.03, 0.04, 0.04]]
+    xt_data_from_image = team_rules.XT_GRID_ROWS
     xt_grid = np.array(xt_data_from_image); rows, cols = xt_grid.shape
     _sp_types = ['corner', 'free_kick', 'throw_in']
     move_df = events_df[events_df['type.primary'].isin(['pass', 'touch', 'acceleration'] + _sp_types)].copy()
@@ -5487,31 +5303,6 @@ def calculate_all_player_stats(_raw_events_df, _player_minutes_df, season_id=Non
 
     return result
 
-def calculate_career_player_stats(_current_events, _hist_events, _all_time_minutes):
-    """
-    Calculate career stats across all seasons by combining current and historical data.
-    Returns per-90 normalized stats using all-time minutes.
-    """
-    if _hist_events is None or _all_time_minutes is None:
-        return None
-
-    print("--- STARTING: Career Stats Calculation ---")
-
-    # Combine current and historical events
-    combined_events = pd.concat([_current_events, _hist_events], ignore_index=True)
-
-    # Remove duplicates based on event ID
-    if 'id' in combined_events.columns:
-        combined_events = combined_events.drop_duplicates(subset=['id'])
-
-    print(f"Combined events: {len(combined_events)} total")
-    print(f"All-time minutes: {len(_all_time_minutes)} players")
-
-    # Use the existing stats calculation function with combined data
-    career_stats = calculate_all_player_stats(combined_events, _all_time_minutes, season_id="career")
-
-    print("--- FINISHED: Career Stats Calculation ---")
-    return career_stats
 
 @st.cache_data(show_spinner=LOADING)
 def _engine_build_stamp():
@@ -7617,7 +7408,9 @@ def build_season_cumulative_stats(raw_events_df, matches_summary_df, season_id):
         'n_events': int((raw_events_df['seasonId'] == season_id).sum())
         if 'seasonId' in raw_events_df.columns else int(len(raw_events_df)),
         # the file is keyed by team NAME: a club whose spelling changed must not be served the old key
-        'teams': _season_team_names_fp(matches_summary_df, season_id)}
+        'teams': _season_team_names_fp(matches_summary_df, season_id),
+        # a refetch that replaced a match's events (same counts, corrected xG)
+        'events_rev': events_store.revision(season_id)}
     if os.path.exists(cache_path) and _cache_is_fresh(cache_path, _cum_fp):
         try:
             with open(cache_path, 'rb') as f:
@@ -8253,7 +8046,9 @@ def calculate_expanded_team_stats(_all_match_data, _matches_summary_df, season_i
                        'n_matches': int(len(_in)),
                        'rules': sorted({str((_all_match_data[m] or {}).get('stats_version')) for m in _in}),
                        # the rows are team NAMES (the match tables' columns)
-                       'teams': _season_team_names_fp(_matches_summary_df, season_id)}
+                       'teams': _season_team_names_fp(_matches_summary_df, season_id),
+                       # a refetch that replaced a match's events (events_store.note_revision)
+                       'events_rev': events_store.revision(season_id)}
         except Exception:
             _exp_fp = {'n_matches': -1}
         if os.path.exists(cache_path) and _cache_is_fresh(cache_path, _exp_fp):

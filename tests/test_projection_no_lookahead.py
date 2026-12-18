@@ -24,7 +24,7 @@ from league_config import SEASON_YEAR  # noqa: E402
 
 CHAIN = ['models/ratings/build_rating.py', 'models/ratings/league_conversion.py',
          'models/ratings/build_projection.py']
-CUTOFFS = (2023, 2024)
+CUTOFFS = (2023, 2024, 2025)   # 2025 = everything but the season in progress removed
 COLS = ['projection_asof', 'projection_asof_abs', 'career_asof', 'evidence', 'w_evidence',
         'age', 'age_delta', 'band_sd', 'value_role',
         # the boards' forward projection (2026-11-12): NaN on every row up to

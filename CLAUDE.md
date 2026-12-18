@@ -380,6 +380,28 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
   names in its stamp (`app._season_team_names_fp`). Still in the stored
   spelling, by design: `models/coaches/coach_team_match.parquet` (the
   coach pages read their own names) and `dc_params.json`.
+- `events_store.py` — how fetched events reach raw_events.parquet
+  (2026-12; pure pandas / pyarrow, `tests/test_events_store.py`).
+  process_data.py fetches the new matches AND the stored matches played in
+  the last 14 days (`ACP_EVENTS_REFETCH_DAYS`): Wyscout revises a match
+  after it is played (a four-match trial found one with three more events
+  and every event id new). `merge_events` replaces a match's stored rows
+  by matchId only when the fetched events DIFFER (`COMPARE_IGNORE`: the
+  fetch stamp `matchTimestamp` and the derived flags differ on every fetch
+  and are not compared), writes nothing when nothing is new or changed
+  (the file's hash feeds the engine rebuild's skip check), casts SAFELY
+  (a value that does not fit the stored type stops the run and names the
+  column; the old `safe=False` changed it silently) and writes through a
+  temporary file. A failed refetch keeps the stored rows. A replaced match
+  stamps its season in `events_revision.json` (`note_revision`), which the
+  two count-stamped app caches (`season_cum_stats_`, `expanded_team_stats_`)
+  carry in their stamp: a cache keyed on counts alone would keep the old
+  xG. A NEW cache built from events and stamped with counts must add
+  `events_store.revision(season)`.
+  `scripts/engine_inputs_fp.py` (the engine rebuild's skip check) covers
+  the engine CODE since 2026-12: tracked `models/**/*.py`, config.yaml,
+  league_config.py and the GPA repo's commit. A change to any of them
+  rebuilds at the next scheduled engine run.
 - `event_tags.py` — `TagIndex` / `has_tag`: vectorised membership tests on
   the `type.secondary` tag lists. NEVER write
   `sec.apply(lambda x: tag in x)` on an events frame again: those per-row

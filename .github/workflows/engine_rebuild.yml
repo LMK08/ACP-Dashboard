@@ -58,10 +58,20 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          GPA_DEPLOY_KEY: ${{ secrets.GPA_DEPLOY_KEY }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # The GPA engine's commit is part of the fingerprint: a new commit
+          # there rebuilds even when no match was played. Read the remote's
+          # HEAD with the read-only deploy key (no clone). If this fails,
+          # GPA_SHA stays empty, the check errors and the run rebuilds.
+          mkdir -p ~/.ssh && printf '%s\n' "$GPA_DEPLOY_KEY" > ~/.ssh/gpa_key && chmod 600 ~/.ssh/gpa_key
+          GPA_SHA=$(GIT_SSH_COMMAND="ssh -i ~/.ssh/gpa_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+                    git ls-remote git@github.com:LMK08/GPA-Model-Engine.git HEAD | cut -f1) || true
+          rm -f ~/.ssh/gpa_key
+          export GPA_SHA
           # Same pandas as the rebuild job that WRITES the stored fingerprint
           # (content hashes go through pandas' text formatting). Missing
           # pandas crashed this check 22-26 Oct and silently skipped 4 rebuilds.

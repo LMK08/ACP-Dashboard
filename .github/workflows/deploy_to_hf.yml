@@ -13,6 +13,11 @@ on:
 # cancel: cancel-in-progress:true killed in-flight engine rebuilds twice
 # (2026-08-09, 2026-08-16) when a code push landed mid-rebuild — the group
 # exists to serialise HF pushes, and queueing achieves that.
+# This workflow only reads the repository (the push goes to Hugging Face with
+# HF_TOKEN): the job token needs nothing more.
+permissions:
+  contents: read
+
 concurrency:
   group: hf-deploy
   cancel-in-progress: false
