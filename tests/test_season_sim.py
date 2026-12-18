@@ -103,6 +103,96 @@ def test_apply_results_bookkeeping_is_exact():
 
 
 # ---------------------------------------------------------------------------
+# Parameter uncertainty
+# ---------------------------------------------------------------------------
+def _synthetic_matches(m, n_rounds, seed):
+    """Double round robins among the toy model's clubs, goals drawn from it."""
+    rng = np.random.default_rng(seed)
+    rows, k, d0 = [], 0, pd.Timestamp('2025-08-01')
+    for r in range(n_rounds):
+        for h in m.teams:
+            for a in m.teams:
+                if h == a:
+                    continue
+                lam, mu, _, _ = m.rates(h, a, 1)
+                rows.append(dict(match_id=k, home=h, away=a, hg=int(rng.poisson(lam)),
+                                 ag=int(rng.poisson(mu)), date=d0 + pd.Timedelta(days=7 * r),
+                                 league=1, season_id=1))
+                k += 1
+    return pd.DataFrame(rows)
+
+
+def test_score_matrices_match_the_single_fixture_version():
+    m = _toy_model()
+    lam = np.array([1.3, 0.6, 2.4])
+    mu = np.array([0.9, 1.8, 0.4])
+    P = season_sim.score_matrices(lam, mu, m.rho)
+    assert P.shape == (3, 9, 9)
+    for i in range(3):
+        assert np.allclose(P[i], m.score_matrix(lam[i], mu[i]), atol=1e-12)
+
+
+def test_posterior_centres_on_the_fit_and_narrows_with_evidence():
+    truth = _toy_model()
+    sds = []
+    for rounds in (3, 30):
+        mt = _synthetic_matches(truth, rounds, seed=rounds)
+        fit = dc.DixonColes.fit(mt, xi=0.0, l2=0.02)
+        post = season_sim.ParameterPosterior.from_matches(fit, mt)
+        assert post.sd.shape == (2 * 4 + 2 + 1,)
+        assert np.all(post.sd > 0)
+        sds.append(float(np.median(post.relative_sd()[0])))
+        rng = np.random.default_rng(0)
+        draws = np.array([post.draw(rng, 1)['att']('A') for _ in range(4000)])
+        assert draws.mean() == pytest.approx(fit.att[0], abs=5 * post.sd[0] / np.sqrt(4000))
+        assert draws.std() == pytest.approx(post.sd[0], rel=0.1)
+    # ten times the matches: about a third of the spread
+    assert sds[1] < 0.5 * sds[0]
+
+
+def test_posterior_rejects_matches_the_fit_does_not_know():
+    truth = _toy_model()
+    mt = _synthetic_matches(truth, 3, seed=0)
+    fit = dc.DixonColes.fit(mt, xi=0.0, l2=0.02)
+    other = mt.copy()
+    other.loc[0, 'home'] = 'Nobody'
+    with pytest.raises(ValueError):
+        season_sim.ParameterPosterior.from_matches(fit, other)
+
+
+def test_sampler_draws_new_strengths_each_season():
+    truth = _toy_model()
+    mt = _synthetic_matches(truth, 5, seed=1)
+    fit = dc.DixonColes.fit(mt, xi=0.0, l2=0.02)
+    post = season_sim.ParameterPosterior.from_matches(fit, mt)
+    s = ScorelineSampler(fit, 1, posterior=post)
+    assert s.has_uncertainty
+    rng = np.random.default_rng(0)
+    fx = [('A', 'B'), ('C', 'D')]
+    s.begin_sim(rng)
+    r1 = s.rows(fx)
+    assert r1.shape == (2, 81) and np.allclose(r1[:, -1], 1.0)
+    assert np.all(np.diff(r1, axis=1) >= -1e-12)
+    assert np.allclose(s.cumulative('A', 'B'), r1[0])
+    s.begin_sim(rng)
+    assert not np.allclose(s.rows(fx), r1)
+    s.begin_sim(rng)
+    assert s.rows([('A', 'Zed')]).shape == (1, 81)       # unseen: league mean plus prior spread
+    # Averaged over seasons, the draws give about the point estimate's odds
+    ph = []
+    for _ in range(2000):
+        s.begin_sim(rng)
+        P = np.diff(np.concatenate([[0.0], s.rows([('A', 'B')])[0]])).reshape(9, 9)
+        ph.append(np.tril(P, -1).sum())
+    assert np.mean(ph) == pytest.approx(fit.predict('A', 'B', 1)['p_home'], abs=0.02)
+    # Without a posterior begin_sim changes nothing
+    s0 = ScorelineSampler(fit, 1)
+    before = s0.rows(fx)
+    s0.begin_sim(rng)
+    assert not s0.has_uncertainty and np.array_equal(s0.rows(fx), before)
+
+
+# ---------------------------------------------------------------------------
 # Real data
 # ---------------------------------------------------------------------------
 @needs_data
@@ -141,11 +231,37 @@ def test_liga3_run_matches_the_format():
             for t in g['teams']:
                 assert 0.0 <= g['promotion_pct'][t] <= 1.0
         assert sum(sum(res[k]['promotion_pct'].values()) for k in series) == pytest.approx(2.0, abs=1e-9)
+        # 3rd in the promotion series plays the II Liga's second-to-last club
+        assert sum(sum(res[k]['liga2_playoff_pct'].values()) for k in series) == pytest.approx(1.0, abs=1e-9)
+    elif 'Promotion' in res:
+        g = res['Promotion']
+        assert sum(g['promotion_pct'].values()) == pytest.approx(2.0, abs=1e-9)
+        assert sum(g['liga2_playoff_pct'].values()) == pytest.approx(1.0, abs=1e-9)
     # Deterministic: seeded generators, no process-salted hashes
     again = ss.simulate_liga3(matches, ScorelineSampler(season_sim.load_params(PARAMS), 43324), n_sims=300)
     for k in res:
         assert res[k]['promotion_pct'] == again[k]['promotion_pct']
         pd.testing.assert_frame_equal(res[k]['position_probabilities'], again[k]['position_probabilities'])
+
+
+@needs_data
+def test_liga3_with_parameter_uncertainty_keeps_the_format():
+    """The committed fit's posterior builds from the match list, and a Liga 3
+    run that draws each season's strengths from it fills the same slots."""
+    import simulate_season as ss
+    _needs_current_groups(ss)
+    matches = pd.read_parquet(MATCHES)
+    model = season_sim.load_params(PARAMS)
+    post = ss.load_posterior(model, matches)
+    assert post is not None
+    res = ss.simulate_liga3(matches, ScorelineSampler(model, 43324, posterior=post), n_sims=200)
+    assert res
+    for g in res.values():
+        assert np.allclose(g['position_probabilities'].sum(axis=1), 1.0, atol=1e-9)
+    series = [k for k in res if k.startswith('Série')]
+    if series:
+        assert sum(sum(res[k]['promotion_pct'].values()) for k in series) == pytest.approx(2.0, abs=1e-9)
+        assert sum(sum(res[k]['releg_pct'].values()) for k in series) == pytest.approx(4.0, abs=1e-9)
 
 
 @needs_data
@@ -177,6 +293,8 @@ def test_main_writes_the_pickle_the_pages_read(tmp_path):
     assert d['model']['name'] == 'dixon_coles_v1' and d['model']['refit'] is False
     assert d['season_id'] == COMPETITIONS[43324]['current_season']
     assert d['groups'] and d['competitions'][43324]['groups'] is d['groups']
+    assert isinstance(d['model']['param_uncertainty'], bool)
+    assert d['model']['tiebreak'].startswith('FPF')
     # --no-refit must leave the committed parameters untouched
     assert dc.DixonColes.load(PARAMS).asof == d['model']['asof']
 
