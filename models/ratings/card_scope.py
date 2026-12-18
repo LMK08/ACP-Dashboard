@@ -98,7 +98,8 @@ def card_row(eng_df, player_id, active_season_ids):
         e['mins_played'] = float(wts.sum())
         # projection = the LATEST season's forward look; lineup minutes =
         # career total (for the radar header)
-        latest = escope.sort_values('seasonId').iloc[-1]
+        # by football year: seasonId is not chronological across leagues
+        latest = _latest_by_year(escope)
         for c in ('projection', 'projection_abs', 'band_sd',
                   'proj_delta', 'seasons_ago', 'age'):
             if c in latest:
@@ -112,7 +113,7 @@ def card_row(eng_df, player_id, active_season_ids):
         e['career_asof'] = _latest_by_year(escope).get('career_asof', e.get('career_asof'))
     proj_src = erows[erows['projection'].notna()]
     if not proj_src.empty:
-        pr = proj_src.sort_values('seasonId').iloc[-1]
+        pr = _latest_by_year(proj_src)
         for c in PROJECTION_COLS:
             if c in pr.index:
                 e[c] = pr[c]

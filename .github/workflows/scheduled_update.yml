@@ -159,7 +159,7 @@ jobs:
         # The page smoke + PDF tests the code-push deploy runs, on TODAY's data:
         # a refresh that breaks a page never reaches GitHub or the Space.
         run: |
-          python -m pytest tests -q -p no:warnings
+          python -m pytest tests -q -p no:warnings -p no:cacheprovider
           # booting the app in the tests rewrites stats caches; those are the
           # engine rebuild's job, so put the tree back before committing
           # (left dirty, `git pull --rebase` below refused to run — 2026-10-21)
