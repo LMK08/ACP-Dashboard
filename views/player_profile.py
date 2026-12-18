@@ -281,7 +281,11 @@ def render():
         st.stop()
 
     # --- 3. Get Player's Match Log ---
-    player_match_log_df = get_player_match_stats(selected_player_name, all_match_data, profile_matches_df, season_id=selected_season_id, player_id=player_id)
+    player_match_log_df = get_player_match_stats(
+        selected_player_name, all_match_data, profile_matches_df,
+        season_id=selected_season_id, player_id=player_id,
+        match_ids=tuple(sorted(int(m) for m in profile_matches_df['matchId'].dropna())),
+    )
 
     # Enrich match log with per-match xA (xAOP/xASP) and xT (xTOP/xTSP) from raw events
     if not player_match_log_df.empty and not profile_events_df.empty:
@@ -1318,15 +1322,28 @@ def render():
                 pos_player_minutes_df['totalMinutes'] = pos_player_minutes_df['Minutes']
                 pos_player_minutes_df = pos_player_minutes_df.drop(columns=['Minutes'])
 
-                # Use a distinct season_id so the cache differentiates from unfiltered stats
-                pos_cache_key = f"{selected_season_id}_pos_{selected_raw_pos}"
+                # Use a distinct season_id so the cache differentiates from unfiltered stats.
+                # The league goes into the key and cache_scope too: on All Seasons
+                # selected_season_id is None for BOTH leagues, so "None_pos_CF"
+                # served one league's position stats to the other (in memory) and
+                # both shared one disk parquet.
+                _pos_scope = (tuple(selected_comp_ids)
+                              if isinstance(selected_comp_ids, (list, tuple, set))
+                              else selected_comp_ids)
+                _pos_scope_tag = (str(selected_season_id) if selected_season_id is not None
+                                  else 'all_' + '-'.join(str(c) for c in (
+                                      _pos_scope if isinstance(_pos_scope, tuple)
+                                      else (_pos_scope,))))
+                pos_cache_key = f"{_pos_scope_tag}_pos_{selected_raw_pos}"
                 pos_filtered_stats = calculate_all_player_stats(
-                    pos_filtered_events, pos_player_minutes_df, season_id=pos_cache_key
+                    pos_filtered_events, pos_player_minutes_df, season_id=pos_cache_key,
+                    cache_scope=_pos_scope,
                 )
                 # Merge GPA Value columns (same season × competition scope as profile)
                 pos_filtered_stats = merge_gpa_values_into_stats(pos_filtered_stats, active_season_ids, selected_comp_ids)
                 pos_filtered_scores = calculate_player_percentiles_and_scores(
-                    pos_filtered_stats, POSITION_GROUPS, WEIGHTS, INVERT_METRICS, min_minutes=500, season_id=pos_cache_key
+                    pos_filtered_stats, POSITION_GROUPS, WEIGHTS, INVERT_METRICS, min_minutes=500, season_id=pos_cache_key,
+                    cache_scope=_pos_scope,
                 )
                 if not pos_filtered_scores.empty:
                     radar_stats_df = pos_filtered_scores
@@ -2335,9 +2352,9 @@ def render():
                              if _tv_player_row is not None
                              and pd.notna(_tv_player_row.get('teamName'))
                              else None)
-                _opta_fn = (make_opta_team_strength_lookup()
-                             if 'make_opta_team_strength_lookup' in globals()
-                             else (lambda _t: None))
+                # Bound as a local in render()'s binding block; the old
+                # globals() test was always False, so Team Opta read '—'.
+                _opta_fn = make_opta_team_strength_lookup()
                 _mc = compute_market_features(
                     player_id=player_id,
                     season_id=selected_season_id,
@@ -2382,7 +2399,9 @@ def render():
                 _team_pos = _mc.get('team_league_position')
                 _mc_c4.metric(
                     "Team Opta",
-                    f"{_team_opta:.1f}" if _team_opta is not None else "—",
+                    (f"{_team_opta:.1f}"
+                     if _team_opta is not None and pd.notna(_team_opta)
+                     else "—"),
                     help="Current team's Opta Power Ranking — proxy for "
                          "scouting visibility and tier-internal team strength.",
                 )

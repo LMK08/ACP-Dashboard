@@ -3372,7 +3372,7 @@ def _all_players_minutes_by_position(match_ids):
 
 @st.cache_data(ttl=86400, show_spinner=LOADING)
 def get_player_match_stats(player_name, _all_match_data, _matches_summary_df, season_id=None,
-                           player_id=None):
+                           player_id=None, match_ids=None):
     """
     Goes through all match data and extracts the individual match stats
     for a single selected player.
@@ -3391,9 +3391,18 @@ def get_player_match_stats(player_name, _all_match_data, _matches_summary_df, se
 
     # Create a quick lookup map for match info
     match_info_map = _matches_summary_df.set_index('matchId').to_dict('index')
-    
+
+    # match_ids (hashed, so part of the cache key) limits the log to the
+    # page's season and league. Without it every match in all_match_data was
+    # listed, and season_id=None for All Seasons shared one cache entry
+    # across leagues.
+    _in_scope = (None if match_ids is None
+                 else {int(m) for m in match_ids})
+
     for match_id, match_data in _all_match_data.items():
         if not match_data or 'player_stats' not in match_data:
+            continue
+        if _in_scope is not None and int(match_id) not in _in_scope:
             continue
             
         home_df = match_data['player_stats'].get('home')
@@ -9729,6 +9738,12 @@ def _sidebar_brand():
 # --- Load Data ---
 with st.spinner("Loading match data. The first visit after an update can take 10 to 20 seconds."):
     raw_events_df, matches_summary_df, all_match_data, season_team_stats, player_minutes_data, match_lineups = load_data()
+    if raw_events_df is None:
+        # load_data returns Nones on failure, and cache_resource would keep
+        # that result for its whole 24 h ttl: one transient read error during
+        # a deploy left every session on "Data files not loaded" until the
+        # Space restarted. Drop the failed entry so the next run retries.
+        load_data.clear()
     # Which seasons actually have events — drives the default season selection.
     SEASON_MATCHES_WITH_EVENTS = _season_match_counts(raw_events_df)
 
