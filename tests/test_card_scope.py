@@ -45,3 +45,10 @@ def test_stale_fallback_is_the_latest_football_year():
     out = card_scope.card_row(_engine(), 1, [999999])   # a scope he has no row in
     assert out['stale']
     assert out['escope']['seasonId'].tolist() == [L3_2425]
+
+
+def test_a_season_without_a_known_year_is_never_the_latest():
+    eng = _engine()
+    extra = eng.iloc[[0]].assign(seasonId=999001, projection=10.0, age=40.0)
+    e = card_scope.card_row(pd.concat([eng, extra], ignore_index=True), 1, None)['e']
+    assert e['projection'] == 52.0 and e['age'] == 25.0

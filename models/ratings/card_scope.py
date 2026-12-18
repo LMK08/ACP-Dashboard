@@ -30,7 +30,8 @@ def _latest_by_year(rows):
     """The player's row of the latest football year (most minutes within it)."""
     from league_config import SEASON_YEAR
     y = rows['seasonId'].map(lambda s: SEASON_YEAR.get(int(s)) if pd.notna(s) else None)
-    return rows.assign(_y=pd.to_numeric(y, errors='coerce')).sort_values(
+    # a season with no known year sorts FIRST (NaN would sort last = 'latest')
+    return rows.assign(_y=pd.to_numeric(y, errors='coerce').fillna(-1)).sort_values(
         ['_y', 'mins_played'], kind='stable').iloc[-1]
 
 
@@ -76,7 +77,7 @@ def card_row(eng_df, player_id, active_season_ids):
     if escope.empty and not erows.empty:
         # last rated season by FOOTBALL YEAR (seasonId is not chronological
         # across leagues — see the docstring)
-        escope = erows.loc[[_latest_by_year(erows).name]]
+        escope = erows[erows['seasonId'] == _latest_by_year(erows)['seasonId']]
         stale = True
     out = dict(erows=erows, escope=escope, e=None, e_sids=e_sids,
                career_view=career_view, stale=stale)

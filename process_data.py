@@ -58,7 +58,7 @@ def stale_days(matches_df, competitions, today=None):
             continue
         rows = matches_df[(matches_df['seasonId'] == cfg['current_season'])
                           & (matches_df['status'] == 'Played')]
-        dates = pd.to_datetime(rows['dateutc'], errors='coerce').dropna()
+        dates = pd.to_datetime(rows['dateutc'], errors='coerce', utc=True).dt.tz_localize(None).dropna()
         out[cfg['name']] = None if dates.empty else int((today - dates.max()).days)
     return out
 

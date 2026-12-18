@@ -635,19 +635,21 @@ def test_player_analysis_role_distributions_have_data(app):
     empty: the view tested `'load_gpa_values' in globals()`, and the name is
     a local of render()."""
     _open_page(app, 'Player Analysis')
-    radios = [r for r in app.radio if r.label == 'Distribution metric:']
-    assert radios, 'the role view no longer shows its distribution panel'
-    before = radios[0].value
+    next(r for r in app.radio if r.key == 'player_analysis_mode').set_value('By role').run()
+    key = 'player_analysis_viz_metric_template'
+    assert any(r.key == key for r in app.radio), 'the role view no longer shows its distribution panel'
     for metric in ('ACP Rating', 'Action V/90'):
-        radio = [r for r in app.radio if r.label == 'Distribution metric:'][0]
-        radio.set_value(metric)
+        next(r for r in app.radio if r.key == key).set_value(metric)
         app.run()
         empty = [str(c.value) for c in app.caption
                  if f'No {metric} data available across seasons' in str(c.value)]
         assert not empty, empty
+        import json
+        titles = [str(a.get('text', '')) for ch in app.get('plotly_chart')
+                  for a in json.loads(ch.proto.spec).get('layout', {}).get('annotations', [])]
+        assert any(f'{metric} distribution by season' in t for t in titles), titles[:5]
         assert not _problems(app), _problems(app)
-    [r for r in app.radio if r.label == 'Distribution metric:'][0].set_value(before)
-    app.run()
+    next(r for r in app.radio if r.key == 'player_analysis_mode').set_value('Overview').run()
     _release_memory()
 
 
@@ -665,7 +667,9 @@ def test_profile_value_section_and_calibration_panel(app):
     assert any(m.label == 'Real sales' for m in app.metric)
     # Market Context reads the Opta table (it was never called until 2026-12:
     # a `in globals()` test on a local name), so the card must be drawn
-    assert any(m.label == 'Team Opta' for m in app.metric)
+    # ... and filled: the club's own side is in Opta's table
+    opta = [str(m.value) for m in app.metric if m.label == 'Team Opta']
+    assert opta and opta[0] != '—', opta
     assert any('Projected value is computed by the ACP engine' in str(c.value) for c in app.caption)
     # The range line exists only for an outfielder WITH an engine value; the
     # default player differs between the local and the canonical (CI) data.

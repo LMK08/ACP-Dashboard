@@ -13,7 +13,23 @@ sys.path.insert(0, DASHBOARD_DIR)
 sys.path.insert(0, os.path.join(DASHBOARD_DIR, 'scripts'))
 
 import events_guard  # noqa: E402
-import process_data  # noqa: E402
+
+
+@pytest.fixture
+def process_data(monkeypatch):
+    """process_data, where python-dotenv may be missing (only the nightly job
+    installs it; the deploy check does not), with pandas' chained-assignment
+    setting put back afterwards (the import switches it off process-wide)."""
+    import types
+    try:
+        import dotenv  # noqa: F401
+    except ModuleNotFoundError:
+        monkeypatch.setitem(sys.modules, 'dotenv',
+                            types.SimpleNamespace(load_dotenv=lambda *a, **k: False))
+    _chained = pd.get_option('mode.chained_assignment')
+    import process_data as module
+    yield module
+    pd.set_option('mode.chained_assignment', _chained)
 
 
 class _Resp:
@@ -31,26 +47,26 @@ class _Resp:
 
 @pytest.mark.parametrize('resp', [_Resp(401), _Resp(403),
                                   _Resp(400, {'error': {'code': 403}})])
-def test_refused_login_raises(monkeypatch, resp):
+def test_refused_login_raises(process_data, monkeypatch, resp):
     monkeypatch.setattr(process_data.requests, 'get', lambda *a, **k: resp)
     with pytest.raises(process_data.WyscoutAuthError):
         process_data.fetch_match_schedule('u', 'p', 43324, 1)
 
 
 @pytest.mark.parametrize('resp', [_Resp(500), _Resp(400, {'error': {'code': 404}})])
-def test_other_failures_still_return_empty(monkeypatch, resp):
+def test_other_failures_still_return_empty(process_data, monkeypatch, resp):
     monkeypatch.setattr(process_data.requests, 'get', lambda *a, **k: resp)
     assert process_data.fetch_match_schedule('u', 'p', 43324, 1).empty
 
 
-def test_network_error_returns_empty(monkeypatch):
+def test_network_error_returns_empty(process_data, monkeypatch):
     def boom(*a, **k):
         raise requests.ConnectionError('down')
     monkeypatch.setattr(process_data.requests, 'get', boom)
     assert process_data.fetch_match_schedule('u', 'p', 43324, 1).empty
 
 
-def test_stale_days_counts_played_matches_of_active_current_seasons():
+def test_stale_days_counts_played_matches_of_active_current_seasons(process_data):
     comps = {1: {'name': 'A', 'current_season': 10, 'active': True},
              2: {'name': 'B', 'current_season': 20, 'active': False},
              3: {'name': 'C', 'current_season': 30}}
@@ -59,6 +75,8 @@ def test_stale_days_counts_played_matches_of_active_current_seasons():
         'status': ['Played', 'Played', 'Fixture', 'Played', 'Played'],
         'dateutc': ['2026-12-01', '2026-12-08', '2026-12-17', '2026-12-16', '2026-12-16'],
     })
+    assert process_data.stale_days(m, comps, today='2026-12-18') == {'A': 10, 'C': None}
+    m['dateutc'] = pd.to_datetime(m['dateutc']).dt.tz_localize('UTC')
     assert process_data.stale_days(m, comps, today='2026-12-18') == {'A': 10, 'C': None}
 
 

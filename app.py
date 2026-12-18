@@ -2529,16 +2529,23 @@ def build_opta_team_strength_map() -> dict:
     make_opta_team_strength_lookup() to keep the cached value picklable.
     """
     df = load_opta_ratings()
-    if df.empty or 'clubName' not in df.columns or 'currentRating' not in df.columns:
+    # The file names a club three ways (contestantName 'Atlético CP',
+    # contestantShortName, contestantClubName 'Atlético Clube de Portugal');
+    # 'clubName' was an older layout. Until 2026-12 only 'clubName' was read,
+    # which the file no longer has, so the map was always empty.
+    name_cols = [c for c in ('contestantName', 'clubName', 'contestantShortName',
+                             'contestantClubName') if c in df.columns]
+    if df.empty or not name_cols or 'currentRating' not in df.columns:
         return {}
     out = {}
-    for _, row in df.iterrows():
-        nm = row.get('clubName')
-        rt = row.get('currentRating')
-        if pd.isna(nm) or pd.isna(rt):
-            continue
-        out[str(nm)] = float(rt)
-        out[_opta_norm_key(nm)] = float(rt)
+    # one name column at a time, most exact first: a later, looser name never
+    # replaces a club already filed under that key
+    for col in name_cols:
+        for nm, rt in zip(df[col], df['currentRating']):
+            if pd.isna(nm) or pd.isna(rt):
+                continue
+            out.setdefault(str(nm), float(rt))
+            out.setdefault(_opta_norm_key(nm), float(rt))
     return out
 
 
