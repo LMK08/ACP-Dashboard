@@ -1,0 +1,166 @@
+{
+ "by_way": {
+  "draws": {
+   "n": 240,
+   "reach_promo": {
+    "brier": 0.18613277083333335,
+    "log_loss": 0.533016771620976,
+    "events": 96,
+    "sure_and_wrong": 0,
+    "sure": 23
+   },
+   "promoted": {
+    "brier": 0.09061404166666669,
+    "log_loss": 0.30828864354119445,
+    "events": 24,
+    "sure_and_wrong": 0,
+    "sure": 70
+   },
+   "playoff_place": {
+    "brier": 0.044811472916666664,
+    "log_loss": 0.16849033722856308,
+    "events": 12,
+    "sure_and_wrong": 0,
+    "sure": 72
+   },
+   "relegated": {
+    "brier": 0.12873214791666668,
+    "log_loss": 0.39441296695236017,
+    "events": 48,
+    "sure_and_wrong": 0,
+    "sure": 38
+   },
+   "points": {
+    "in50": 0.5125,
+    "in80": 0.7666666666666667,
+    "in90": 0.8458333333333333,
+    "mae": 3.958764583333333,
+    "sd_mean": 4.205136361203689
+   }
+  },
+  "old": {
+   "n": 240,
+   "reach_promo": {
+    "brier": 0.184964875,
+    "log_loss": 0.5322065343454518,
+    "events": 96,
+    "sure_and_wrong": 0,
+    "sure": 28
+   },
+   "promoted": {
+    "brier": 0.09142106666666666,
+    "log_loss": 0.3109517906602713,
+    "events": 24,
+    "sure_and_wrong": 0,
+    "sure": 74
+   },
+   "playoff_place": {
+    "brier": 0.04473488958333333,
+    "log_loss": 0.1673341198304739,
+    "events": 12,
+    "sure_and_wrong": 0,
+    "sure": 75
+   },
+   "relegated": {
+    "brier": 0.1291891,
+    "log_loss": 0.3948628796291702,
+    "events": 48,
+    "sure_and_wrong": 0,
+    "sure": 45
+   },
+   "points": {
+    "in50": 0.5,
+    "in80": 0.7583333333333333,
+    "in90": 0.8416666666666667,
+    "mae": 3.963302083333333,
+    "sd_mean": 4.084875364669134
+   }
+  },
+  "tiebreak": {
+   "n": 240,
+   "reach_promo": {
+    "brier": 0.18638994791666666,
+    "log_loss": 0.534667890061424,
+    "events": 96,
+    "sure_and_wrong": 0,
+    "sure": 27
+   },
+   "promoted": {
+    "brier": 0.09208234583333333,
+    "log_loss": 0.3114906509861282,
+    "events": 24,
+    "sure_and_wrong": 0,
+    "sure": 73
+   },
+   "playoff_place": {
+    "brier": 0.04464619375,
+    "log_loss": 0.16755562537814062,
+    "events": 12,
+    "sure_and_wrong": 0,
+    "sure": 76
+   },
+   "relegated": {
+    "brier": 0.12956674791666664,
+    "log_loss": 0.3978017208633933,
+    "events": 48,
+    "sure_and_wrong": 0,
+    "sure": 46
+   },
+   "points": {
+    "in50": 0.5,
+    "in80": 0.7625,
+    "in90": 0.8458333333333333,
+    "mae": 3.9697729166666673,
+    "sd_mean": 4.089567994875109
+   }
+  }
+ },
+ "difference_draws_minus_tiebreak": {
+  "reach_promo": {
+   "brier_diff": -0.00025717708333333137,
+   "ci95": [
+    -0.002067401328124994,
+    0.001634980364583338
+   ],
+   "club_seasons": 60
+  },
+  "promoted": {
+   "brier_diff": -0.0014683041666666689,
+   "ci95": [
+    -0.003065371979166671,
+    -0.00010542466145833401
+   ],
+   "club_seasons": 60
+  },
+  "playoff_place": {
+   "brier_diff": 0.0001652791666666659,
+   "ci95": [
+    -0.0002365848697916656,
+    0.0007080028645833294
+   ],
+   "club_seasons": 60
+  },
+  "relegated": {
+   "brier_diff": -0.0008345999999999985,
+   "ci95": [
+    -0.0029469503385416702,
+    0.0011616896354166618
+   ],
+   "club_seasons": 60
+  }
+ },
+ "seasons": [
+  "2023/24",
+  "2024/25",
+  "2025/26"
+ ],
+ "fractions": [
+  0.0,
+  0.25,
+  0.5,
+  0.75
+ ],
+ "sims": 2000,
+ "draws": 200,
+ "limits": "three seasons; the four points of a season are not independent; the model settings were tuned on all seasons, these included"
+}

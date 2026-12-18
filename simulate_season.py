@@ -38,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 from league_config import COMPETITIONS, SEASON_GROUPS
-from models.scoreline import season_sim
+from models.scoreline import liga3_sim, season_sim
 from models.scoreline.season_sim import ScorelineSampler
 
 DASH_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,11 @@ DASH_DIR = os.path.dirname(os.path.abspath(__file__))
 # ── Configuration ──────────────────────────────────────────────────────────────
 
 N_SIMULATIONS = 10000
+# Liga 3 strength draws per run (season_sim.parameter_draws). 0 = off. The
+# 2026-12 backtest (models/scoreline/promotion_backtest.json, three seasons)
+# found a small gain on one of four outcomes (promoted: Brier -0.0015,
+# interval just clear of 0) and none on the others. Lucas 2026-12-18: leave off.
+STRENGTH_DRAWS = 0
 
 # SEASON-SPECIFIC — the current season's Série A/B rosters. They are read from
 # league_config.SEASON_GROUPS, the one place the group lists live: update
@@ -940,131 +945,108 @@ def _sim_fixtures(fixtures, cum_rows, pts, gd, gf, rng):
     season_sim.apply_results(fixtures, hg, ag, pts, gd, gf)
 
 
+def _as_samplers(sampler):
+    """One ScorelineSampler or a list of them (one per strength draw)."""
+    return list(sampler) if isinstance(sampler, (list, tuple)) else [sampler]
+
+
+def _results_dict(matches, teams):
+    """{(home, away): (home goals, away goals)} of the played matches
+    between ``teams``: the head-to-head record liga3_sim ranks on."""
+    teams = set(teams)
+    out = {}
+    for h, a, score in zip(matches['homeTeamName'], matches['awayTeamName'], matches['score']):
+        if h in teams and a in teams and _has_result(score):
+            x, y = str(score).split('-')
+            out[(h, a)] = (int(x), int(y))
+    return out
+
+
+def regulation_table(matches, teams, bonus=None):
+    """calculate_league_table in the REGULATION's order (liga3_sim.rank_teams:
+    points, then the matches between the level clubs, then goal difference,
+    wins, goals scored) instead of points / goal difference / goals scored.
+    ``bonus``: maintenance bonus points, counted in the order (the 'Pts'
+    column stays the points won in these matches, as before). Clubs level on
+    everything keep the order of ``teams`` (no lot is drawn for a table we
+    show)."""
+    table = calculate_league_table(matches, teams)
+    res = _results_dict(matches, teams)
+    pts, gd, gf, wins = liga3_sim.table_from_results(list(teams), res)
+    for t, b in (bonus or {}).items():
+        if t in pts:
+            pts[t] += int(b)
+    order = liga3_sim.rank_teams(list(teams), pts, gd, gf, wins, res)
+    table = table.set_index('Team').loc[order].reset_index()
+    table['Pos'] = range(1, len(table) + 1)
+    return table[['Pos'] + [c for c in table.columns if c != 'Pos']]
+
+
+def _position_frame(pos_counts, teams, n_sims):
+    n_teams = len(teams)
+    df = pd.DataFrame({t: pos_counts[t] / n_sims for t in teams}).T
+    df.columns = [f'{i+1}' for i in range(n_teams)]
+    df.index.name = 'Team'
+    df['expected_pos'] = sum((i + 1) * df[f'{i+1}'] for i in range(n_teams))
+    return df.sort_values('expected_pos').drop(columns='expected_pos')
+
+
 def _simulate_liga3_first_phase(first_stage_matches, sampler, n_sims=None):
     """Liga 3 during the FIRST PHASE (two séries of 10, double round robin,
     Aug–Feb): simulate the remaining série matches, then chain the whole
     second phase per simulation — top 4 of each série to the Promotion
     Series (fresh points), bottom 6 to the two Maintenance series with FPF
-    bonus points from their simulated first-phase finish. Per team we report
-    the série position probabilities plus P(reach promotion series),
-    P(promotion slot: eligible top-2 of the promotion series), and
-    P(relegation: bottom 2 of a maintenance series)."""
+    bonus points from their simulated first-phase finish. Every table is
+    ranked by the regulation's order on that simulation's own results
+    (models/scoreline/liga3_sim.py). Per team we report the série position
+    probabilities plus P(reach promotion series), P(promoted: top 2 of the
+    promotion series), P(play-off place: 3rd, who plays Liga 2's 16th — the
+    play-off itself is not simulated) and P(relegation: bottom 2 of a
+    maintenance series). ``sampler``: one ScorelineSampler, or a list (one
+    per strength draw; a simulated season uses one of them throughout)."""
     n_sims = N_SIMULATIONS if n_sims is None else int(n_sims)
+    samplers = _as_samplers(sampler)
     series = {
         'Série A (North)': FIRST_STAGE_GROUPS['North'],
         'Série B (South)': FIRST_STAGE_GROUPS['South'],
     }
     all_teams = [t for teams in series.values() for t in teams]
     print("\n  First phase in progress — simulating séries + chained second phase")
-    unseen = sampler.unknown_teams(all_teams)
+    unseen = samplers[0].unknown_teams(all_teams)
     if unseen:
         print(f"  Not seen by the fit yet (played at league average): {', '.join(unseen)}")
 
-    prep = {}
-    for name, teams in series.items():
-        current_table = calculate_league_table(first_stage_matches, teams)
-        full = [(h, a) for h, a in product(teams, teams) if h != a]
-        played = set()
-        for _, m in first_stage_matches.iterrows():
-            h, a = m['homeTeamName'], m['awayTeamName']
-            if h in teams and a in teams:
-                played.add((h, a))
-        remaining = [f for f in full if f not in played]
-        start = {r['Team']: (r['Pts'], r['GD'], r['GF'])
-                 for _, r in current_table.iterrows()}
-        prep[name] = {
-            'teams': teams,
-            'current_table': current_table,
-            'remaining': remaining,
-            'cum': sampler.rows(remaining),
-            'start': start,
-        }
-        print(f"  {name}: {len(played)} played, {len(remaining)} remaining")
-
-    pos_counts = {name: {t: np.zeros(len(p['teams']), dtype=int) for t in p['teams']}
-                  for name, p in prep.items()}
-    reach_promo = {t: 0 for t in all_teams}
-    promo_slot = {t: 0 for t in all_teams}
-    releg = {t: 0 for t in all_teams}
-    pts_sum = {t: 0 for t in all_teams}
-
-    rng = np.random.default_rng(seed=42)
-    print(f"  Running {n_sims:,} chained simulations...")
-    for _ in range(n_sims):
-        serie_final = {}
-        serie_pts = {}
-        for name, p in prep.items():
-            pts = {t: v[0] for t, v in p['start'].items()}
-            gd = {t: v[1] for t, v in p['start'].items()}
-            gf = {t: v[2] for t, v in p['start'].items()}
-            _sim_fixtures(p['remaining'], p['cum'], pts, gd, gf, rng)
-            for t in p['teams']:
-                pts_sum[t] += pts[t]
-            order = sorted(p['teams'], key=lambda t: (pts[t], gd[t], gf[t]), reverse=True)
-            for pos, team in enumerate(order):
-                pos_counts[name][team][pos] += 1
-            serie_final[name] = order
-            serie_pts[name] = pts
-
-        # ---- Promotion Series: top 4 of each série, fresh points ----
-        promo_teams = serie_final['Série A (North)'][:4] + serie_final['Série B (South)'][:4]
-        for t in promo_teams:
-            reach_promo[t] += 1
-        fixtures = [(h, a) for h, a in product(promo_teams, promo_teams) if h != a]
-        cum = sampler.rows(fixtures)
-        pts = {t: 0 for t in promo_teams}
-        gd = {t: 0 for t in promo_teams}
-        gf = {t: 0 for t in promo_teams}
-        _sim_fixtures(fixtures, cum, pts, gd, gf, rng)
-        promo_order = sorted(promo_teams, key=lambda t: (pts[t], gd[t], gf[t]), reverse=True)
-        for t in promo_order[:2]:
-            promo_slot[t] += 1
-
-        # ---- Maintenance series: bottom 6 of each série, FPF bonuses ----
-        for name in series:
-            order = serie_final[name]
-            maint = order[4:]
-            pts = {t: _bonus_from_pos_pts(order.index(t) + 1, serie_pts[name][t])
-                   for t in maint}
-            gd = {t: 0 for t in maint}
-            gf = {t: 0 for t in maint}
-            fixtures = [(h, a) for h, a in product(maint, maint) if h != a]
-            cum = sampler.rows(fixtures)
-            _sim_fixtures(fixtures, cum, pts, gd, gf, rng)
-            maint_order = sorted(maint, key=lambda t: (pts[t], gd[t], gf[t]), reverse=True)
-            for t in maint_order[-2:]:
-                releg[t] += 1
+    played = {name: _results_dict(first_stage_matches, teams) for name, teams in series.items()}
+    print(f"  Running {n_sims:,} chained simulations"
+          + (f" over {len(samplers)} strength draws" if len(samplers) > 1 else "") + "...")
+    sim = liga3_sim.simulate_first_phase(series, played, samplers, n_sims, seed=42)
+    for name in series:
+        print(f"  {name}: {len(played[name])} played, {len(sim['remaining'][name])} remaining")
 
     # The format fixes the slot counts: 8 promotion-series places, 2
-    # promotion slots, 4 relegation places — every simulation fills them.
-    print(f"  Check: promotion-series places {sum(reach_promo.values()) / n_sims:.2f} (8), "
-          f"promotion slots {sum(promo_slot.values()) / n_sims:.2f} (2), "
-          f"relegation places {sum(releg.values()) / n_sims:.2f} (4)")
+    # promotion slots, 1 play-off place, 4 relegation places — every
+    # simulation fills them.
+    print(f"  Check: promotion-series places {sum(sim['reach_promo'].values()) / n_sims:.2f} (8), "
+          f"promotion slots {sum(sim['promoted'].values()) / n_sims:.2f} (2), "
+          f"play-off place {sum(sim['playoff_place'].values()) / n_sims:.2f} (1), "
+          f"relegation places {sum(sim['relegated'].values()) / n_sims:.2f} (4)")
 
     results = {}
-    for name, p in prep.items():
-        teams = p['teams']
-        n_teams = len(teams)
-        pos_prob_df = pd.DataFrame(
-            {t: pos_counts[name][t] / n_sims for t in teams}).T
-        pos_prob_df.columns = [f'{i+1}' for i in range(n_teams)]
-        pos_prob_df.index.name = 'Team'
-        pos_prob_df['expected_pos'] = sum((i + 1) * pos_prob_df[f'{i+1}'] for i in range(n_teams))
-        pos_prob_df = pos_prob_df.sort_values('expected_pos').drop(columns='expected_pos')
-
+    for name, teams in series.items():
+        pos_prob_df = _position_frame(sim['pos'][name], teams, n_sims)
         print(f"\n  {name} position probabilities:")
         print(pos_prob_df.to_string(float_format=lambda x: f'{x:.1%}'))
-
         results[name] = {
             'teams': teams,
             'position_probabilities': pos_prob_df,
-            'current_standings': p['current_table'],
-            'matches_remaining': len(p['remaining']),
+            'current_standings': regulation_table(first_stage_matches, teams),
+            'matches_remaining': len(sim['remaining'][name]),
             'bonus_points': {},
-            'playoff_pct': {t: reach_promo[t] / n_sims for t in teams},
-            'promotion_pct': {t: promo_slot[t] / n_sims for t in teams},
-            'releg_pct': {t: releg[t] / n_sims for t in teams},
-            'expected_pts': {t: pts_sum[t] / n_sims for t in teams},
+            'playoff_pct': {t: sim['reach_promo'][t] / n_sims for t in teams},
+            'promotion_pct': {t: sim['promoted'][t] / n_sims for t in teams},
+            'promo_playoff_pct': {t: sim['playoff_place'][t] / n_sims for t in teams},
+            'releg_pct': {t: sim['relegated'][t] / n_sims for t in teams},
+            'expected_pts': {t: sim['pts_sum'][t] / n_sims for t in teams},
             'serie_col_labels': ('Promo Series %', 'Promo %', 'Releg %'),
         }
     return results
@@ -1073,8 +1055,10 @@ def _simulate_liga3_first_phase(first_stage_matches, sampler, n_sims=None):
 def simulate_liga3(matches_df, sampler, n_sims=None):
     """Run Liga 3 season simulation: the chained first phase while the séries
     are running, the second-stage groups once they have started.
-    ``sampler``: ScorelineSampler for Liga 3 (league 43324)."""
+    ``sampler``: ScorelineSampler for Liga 3 (league 43324), or a list of
+    them (one per strength draw)."""
     n_sims = N_SIMULATIONS if n_sims is None else int(n_sims)
+    samplers = _as_samplers(sampler)
     SEASON_ID = COMPETITIONS[43324]["current_season"]
 
     print("=" * 60)
@@ -1110,15 +1094,16 @@ def simulate_liga3(matches_df, sampler, n_sims=None):
     # séries — simulate those (with the second phase chained inside each sim)
     # instead of pretending today's table already decided the qualifiers.
     if second_stage_matches.empty:
-        return _simulate_liga3_first_phase(first_stage_matches, sampler, n_sims=n_sims)
+        return _simulate_liga3_first_phase(first_stage_matches, samplers, n_sims=n_sims)
 
     all_north = FIRST_STAGE_GROUPS['North']
     all_south = FIRST_STAGE_GROUPS['South']
 
-    north_table = calculate_league_table(first_stage_matches, all_north)
-    south_table = calculate_league_table(first_stage_matches, all_south)
+    # Final first-phase tables in the regulation's order (head-to-head first)
+    north_table = regulation_table(first_stage_matches, all_north)
+    south_table = regulation_table(first_stage_matches, all_south)
 
-    # Apply head-to-head tiebreaker overrides
+    # Manual corrections, should the FPF's table ever differ from the rule above
     for table in [north_table, south_table]:
         overridden = table['Team'].map(FIRST_STAGE_POSITION_OVERRIDES)
         if overridden.notna().any():
@@ -1165,71 +1150,22 @@ def simulate_liga3(matches_df, sampler, n_sims=None):
         print(f"\n{'─' * 60}")
         print(f"Processing: {group_name} ({len(group_teams)} teams)")
 
-        current_table = calculate_league_table(second_stage_matches, group_teams)
-        print(f"  Played second-stage matches: {current_table['P'].sum() // 2}")
-
-        full_fixtures = [(h, a) for h, a in product(group_teams, group_teams) if h != a]
-
-        played = set()
-        for _, m in second_stage_matches.iterrows():
-            h, a = m['homeTeamName'], m['awayTeamName']
-            if h in group_teams and a in group_teams:
-                played.add((h, a))
-
-        remaining_fixtures = [f for f in full_fixtures if f not in played]
-        print(f"  Total fixtures: {len(full_fixtures)}, Played: {len(played)}, Remaining: {len(remaining_fixtures)}")
-
-        cum_rows = sampler.rows(remaining_fixtures)   # one scoreline distribution per fixture
-
-        print(f"  Running {n_sims:,} simulations...")
-        n_teams = len(group_teams)
-        position_counts = {team: np.zeros(n_teams, dtype=int) for team in group_teams}
-
-        starting_pts = {}
-        starting_gd = {}
-        starting_gf = {}
-        bonus_pts = {}
-        pts_sum = {team: 0 for team in group_teams}
-        for _, row in current_table.iterrows():
-            team = row['Team']
-            bonus = all_bonuses.get(team, 0) if group_name != 'Promotion' else 0
-            bonus_pts[team] = bonus
-            starting_pts[team] = row['Pts'] + bonus
-            starting_gd[team] = row['GD']
-            starting_gf[team] = row['GF']
+        bonus_pts = {t: (all_bonuses.get(t, 0) if group_name != 'Promotion' else 0) for t in group_teams}
+        current_table = regulation_table(second_stage_matches, group_teams, bonus=bonus_pts)
+        played = _results_dict(second_stage_matches, group_teams)
+        print(f"  Played second-stage matches: {len(played)}")
 
         if group_name != 'Promotion':
-            print(f"  Starting points (with bonuses):")
-            for team in sorted(starting_pts, key=lambda t: -starting_pts[t]):
-                print(f"    {team:25} {starting_pts[team]:2} pts (bonus: +{bonus_pts[team]})")
+            print(f"  Bonus points:")
+            for team in sorted(bonus_pts, key=lambda t: -bonus_pts[t]):
+                print(f"    {team:25} +{bonus_pts[team]}")
 
-        rng = np.random.default_rng(seed=42)
+        print(f"  Running {n_sims:,} simulations...")
+        sim = liga3_sim.simulate_group(group_teams, played, bonus_pts, samplers, n_sims, seed=42)
+        print(f"  Total fixtures: {len(played) + len(sim['remaining'])}, Played: {len(played)}, "
+              f"Remaining: {len(sim['remaining'])}")
 
-        fixture_list = list(remaining_fixtures)
-
-        for sim in range(n_sims):
-            pts = dict(starting_pts)
-            gd = dict(starting_gd)
-            gf = dict(starting_gf)
-
-            _sim_fixtures(fixture_list, cum_rows, pts, gd, gf, rng)
-
-            final = sorted(group_teams, key=lambda t: (pts[t], gd[t], gf[t]), reverse=True)
-            for pos, team in enumerate(final):
-                position_counts[team][pos] += 1
-            for team in group_teams:
-                pts_sum[team] += pts[team]
-
-        pos_prob_df = pd.DataFrame(
-            {team: position_counts[team] / n_sims for team in group_teams},
-        ).T
-        pos_prob_df.columns = [f'{i+1}' for i in range(n_teams)]
-        pos_prob_df.index.name = 'Team'
-
-        pos_prob_df['expected_pos'] = sum((i + 1) * pos_prob_df[f'{i+1}'] for i in range(n_teams))
-        pos_prob_df = pos_prob_df.sort_values('expected_pos')
-        pos_prob_df = pos_prob_df.drop(columns='expected_pos')
-
+        pos_prob_df = _position_frame(sim['pos'], group_teams, n_sims)
         print(f"\n  Position probabilities:")
         print(pos_prob_df.to_string(float_format=lambda x: f'{x:.1%}'))
 
@@ -1240,9 +1176,9 @@ def simulate_liga3(matches_df, sampler, n_sims=None):
             'teams': group_teams,
             'position_probabilities': pos_prob_df,
             'current_standings': current_table,
-            'matches_remaining': len(remaining_fixtures),
+            'matches_remaining': len(sim['remaining']),
             'bonus_points': bonus_pts,
-            'expected_pts': {t: pts_sum[t] / n_sims for t in group_teams},
+            'expected_pts': {t: sim['pts_sum'][t] / n_sims for t in group_teams},
         }
 
     return results
@@ -1285,9 +1221,14 @@ def main(argv=None):
                         help='draw from dc_params.json as committed instead of refitting on today\'s matches')
     parser.add_argument('--write-params', action='store_true',
                         help='save the refit to dc_params.json (the scheduled refresh does; local runs should not)')
+    parser.add_argument('--draws', type=int, default=STRENGTH_DRAWS,
+                        help='Liga 3: re-draw the team strengths this many times (bootstrap refits; a simulated '
+                             'season uses one draw). 0 = every season from the one fit (default %(default)s)')
     parser.add_argument('--out', default='season_simulation.pkl', help='output pickle (relative to this directory)')
     args = parser.parse_args(argv)
     n_sims = int(args.sims)
+    if args.draws > 0 and args.no_refit:
+        parser.error('--draws refits the model on today\'s matches; it cannot be combined with --no-refit')
 
     print("\nLoading match data and the scoreline model...")
     matches_df = pd.read_parquet(os.path.join(DASH_DIR, 'matches_summary.parquet'))
@@ -1299,7 +1240,13 @@ def main(argv=None):
 
     # Liga 3 simulation
     try:
-        liga3_results = simulate_liga3(matches_df, ScorelineSampler(model, 43324), n_sims=n_sims)
+        liga3_samplers = [ScorelineSampler(model, 43324)]
+        if args.draws > 0:
+            draws = season_sim.parameter_draws(matches_df, args.draws,
+                                               events_path=os.path.join(DASH_DIR, 'raw_events.parquet'))
+            liga3_samplers = [ScorelineSampler(m, 43324) for m in draws]
+            model_meta['strength_draws'] = len(draws)
+        liga3_results = simulate_liga3(matches_df, liga3_samplers, n_sims=n_sims)
         if liga3_results:
             all_results[43324] = {
                 'competition_name': 'Liga 3',

@@ -124,6 +124,30 @@ def refit(matches_summary_df, params_path=PARAMS_PATH, events_path=None, asof=No
     return model, info
 
 
+def parameter_draws(matches_summary_df, k, params_path=PARAMS_PATH, events_path=None, asof=None, seed=0):
+    """``k`` plausible refits of the model: the uncertainty of the team
+    strengths, for the season simulation.
+
+    One fit is one estimate; drawing 10,000 seasons from it treats every
+    team's strength as known exactly, which makes promotion and relegation
+    odds too sure. Each draw here is a refit with the committed settings on
+    the SAME matches, each match's weight multiplied by an independent
+    Exp(1) number (the Bayesian bootstrap): every match stays in, so no team
+    drops out, and the spread of the draws is the spread of the estimate
+    given the matches we have. A simulated season uses ONE draw for all its
+    fixtures. Returns a list of DixonColes models."""
+    committed = DixonColes.load(params_path)
+    matches = matches_from_summary(matches_summary_df)
+    if events_path and os.path.exists(events_path):
+        matches = attach_xg(matches, events_path)
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(int(k)):
+        out.append(DixonColes.fit(matches, asof=asof, xi=committed.xi, l2=committed.l2, mix=committed.mix,
+                                  prior=committed.prior, weight_mult=rng.exponential(1.0, len(matches))))
+    return out
+
+
 def model_meta(model, info=None):
     """What season_simulation.pkl records about the fit it drew from."""
     d = {

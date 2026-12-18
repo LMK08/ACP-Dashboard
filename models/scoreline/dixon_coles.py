@@ -209,7 +209,8 @@ class DixonColes:
 
     # ---- fitting ---------------------------------------------------------
     @classmethod
-    def fit(cls, matches, asof=None, xi=DEFAULT_XI, l2=L2_PENALTY, teams=None, mix=1.0, prior='zero'):
+    def fit(cls, matches, asof=None, xi=DEFAULT_XI, l2=L2_PENALTY, teams=None, mix=1.0, prior='zero',
+            weight_mult=None):
         """Fit on matches with date < asof (all when None), weights
         exp(-xi * days before asof). mix < 1 fits the Poisson rates on a
         blend mix*goals + (1-mix)*xG (quasi-likelihood; xG columns xg_h/xg_a
@@ -218,12 +219,15 @@ class DixonColes:
         penalty shrinks each team toward: 'zero' (one centre for both
         leagues) or 'league_mean' (the mean of the team's own league — the
         league of its most recent match — with the means fitted freely; see
-        the module docstring)."""
+        the module docstring). ``weight_mult``: one positive factor per row
+        of ``matches`` (aligned by position) multiplied into the time-decay
+        weights — the bootstrap refits of season_sim.parameter_draws."""
         if prior not in ('zero', 'league_mean'):
             raise ValueError(f"prior must be 'zero' or 'league_mean', not {prior!r}")
         df = matches
         asof_ts = pd.Timestamp(asof) if asof is not None else df['date'].max() + pd.Timedelta(days=1)
-        df = df[df['date'] < asof_ts]
+        _keep = (df['date'] < asof_ts).values
+        df = df[_keep]
         if df.empty:
             raise ValueError('no matches to fit on')
         teams = sorted(set(df['home']) | set(df['away']) | set(teams or []))
@@ -243,6 +247,8 @@ class DixonColes:
             yt = mix * y + (1 - mix) * xg_a
         days = (asof_ts - df['date']).dt.days.values.astype(float)
         w = np.exp(-xi * days)
+        if weight_mult is not None:
+            w = w * np.asarray(weight_mult, dtype=float)[_keep]
         n, L = len(teams), len(leagues)
         league_mean = prior == 'league_mean'
         tl = np.zeros(n, dtype=int)

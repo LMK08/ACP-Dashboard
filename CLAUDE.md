@@ -249,6 +249,26 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
   from Liga 2, say) starts AT the Liga 3 mean — the fit has no tier above
   Liga 3 to learn from; a side promoted from the Campeonato starts below it
   (league-mean prior, 2026-09-08).
+  LIGA 3 TABLE RULES AND FORMAT (2026-12-18) live in
+  `models/scoreline/liga3_sim.py` (pure numpy; the nightly run and the
+  backtest share it). Every simulated table, and the standings stored in
+  the pickle (`simulate_season.regulation_table`), is ordered by points,
+  then the matches between the level clubs (points, goal difference), then
+  overall goal difference, wins, goals scored, then a lot, on that
+  simulation's OWN results. Source: the note on the FPF results tables as
+  quoted by Wikipedia; the regulation PDF refused download, so the rule
+  for clubs still level after the head-to-head is not confirmed. Until
+  then tables were sorted by points / goal difference / goals scored. The
+  pickle's série groups carry `promo_playoff_pct`: 3rd of the promotion
+  series, who plays Liga 2's 16th. That play-off is NOT simulated (no
+  Liga 2 data) and never added to `promotion_pct`. `--draws N`
+  (`season_sim.parameter_draws`: N refits, each match weighted by an
+  Exp(1) number; one draw per simulated season) is OFF (Lucas 2026-12-18: leave off):
+  `build_promotion_backtest.py` (2023/24-2025/26, four points of each
+  first phase, fits on earlier days only) -> `promotion_backtest.json`.
+  Re-run it before changing the rules or switching the draws on.
+  `app.calculate_league_table` (League Analysis) still orders by goal
+  difference. Tests: `tests/test_liga3_sim.py`.
 - `team_interactive.py` — Plotly versions of the team visuals both team pages
   show on screen: season shot maps, passing network, rolling xG (the season
   report dot plots were already Plotly). They share their DATA step with the

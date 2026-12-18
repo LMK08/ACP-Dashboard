@@ -155,13 +155,14 @@ def render():
                     f"({_mm.get('n_matches', 0):,} matches through {_mm.get('asof', '?')}"
                     f"{', refitted at this data refresh' if _mm.get('refit') else ''}) — the same model "
                     f"as the scoreline forecast and Team Strength Ratings on this page; xPts = expected "
-                    f"final points")
+                    f"final points. Clubs level on points are ordered by the matches between them, "
+                    f"then goal difference, wins and goals scored")
         else:
             _src = "match outcomes from the simple predictor (older simulation format)"
         st.caption(f"{n_sims:,} Monte Carlo simulations of the rest of the season, {_src} | "
                    f"Updated: {sim_ts[:16].replace('T', ' ')}")
 
-        def render_probability_table(group_name, prob_df, matches_remaining, bonus_points=None, expanded=False, current_standings=None, playoff_pct=None, promotion_pct=None, releg_pct=None, serie_col_labels=None, expected_pts=None):
+        def render_probability_table(group_name, prob_df, matches_remaining, bonus_points=None, expanded=False, current_standings=None, playoff_pct=None, promotion_pct=None, releg_pct=None, serie_col_labels=None, expected_pts=None, promo_playoff_pct=None):
             """Render a color-coded probability table for a second-stage group."""
             n_teams = len(prob_df)
             pos_cols = [str(i+1) for i in range(n_teams)]
@@ -198,6 +199,8 @@ def render():
                     _slabels = serie_col_labels or ('Playoff %', 'Promo %', 'Releg %')
                     html += f'<th style="padding:6px 8px;border-left:2px solid #444;">{_slabels[0]}</th>'
                     html += f'<th style="padding:6px 8px;">{_slabels[1]}</th>'
+                    if promo_playoff_pct:
+                        html += '<th style="padding:6px 8px;">Play-off place %</th>'
                     html += f'<th style="padding:6px 8px;border-left:2px solid #444;">{_slabels[2]}</th>'
                 else:
                     html += '<th style="padding:6px 8px;border-left:2px solid #444;">Releg %</th>'
@@ -281,6 +284,11 @@ def render():
                         releg_bg = f'background-color:rgba(231,76,60,{min(team_releg * 1.2, 1.0):.2f});'
                         html += f'<td style="padding:6px 8px;border-left:2px solid #444;font-weight:bold;{playoff_bg}">{team_playoff:.1%}</td>'
                         html += f'<td style="padding:6px 8px;font-weight:bold;{promo_bg}">{team_promo:.1%}</td>'
+                        if promo_playoff_pct:
+                            # 3rd of the promotion series: plays Liga 2's 16th (not simulated)
+                            team_po = promo_playoff_pct.get(team, 0)
+                            po_bg = f'background-color:rgba(241,196,15,{min(team_po * 2.0, 1.0):.2f});'
+                            html += f'<td style="padding:6px 8px;font-weight:bold;{po_bg}">{team_po:.1%}</td>'
                         html += f'<td style="padding:6px 8px;border-left:2px solid #444;font-weight:bold;{releg_bg}">{team_releg:.1%}</td>'
                     else:
                         releg_pct = prob_df.loc[team, str(n_teams - 1)] + prob_df.loc[team, str(n_teams)]
@@ -321,6 +329,7 @@ def render():
                     current_standings=g.get('current_standings'),
                     playoff_pct=g.get('playoff_pct'),
                     promotion_pct=g.get('promotion_pct'),
+                    promo_playoff_pct=g.get('promo_playoff_pct'),
                     releg_pct=g.get('releg_pct'),
                     serie_col_labels=g.get('serie_col_labels'),
                     expected_pts=g.get('expected_pts'),

@@ -256,6 +256,10 @@ def render():
         if promo is not None:
             promo_txt = f"{promo:.0%}"
             promo_help = (f"{playoff:.0%} to reach the promotion series" if playoff is not None else "")
+            _po3 = sim_group.get('promo_playoff_pct', {}).get(OUR_TEAM)
+            if _po3 is not None:
+                promo_help += (f" · {_po3:.0%} to finish 3rd there (a play-off against Liga 2's 16th, "
+                               f"not simulated and not counted in the promotion figure)")
             promo_help += f" · {sim.get('n_simulations', 0):,} simulations of the remaining fixtures"
             _mm = sim.get('model') or {}
             if str(_mm.get('name', '')).startswith('dixon_coles'):
