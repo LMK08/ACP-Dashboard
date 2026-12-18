@@ -712,6 +712,24 @@ def test_profile_similar_players_section(app):
 
 PROFILE_SECTIONS = ['ACP Index', 'Player Radar', 'Stats', 'Value', 'Shots & Creation',
                     'Match Log', 'Similar Players', 'Coached by', 'Career']
+def test_profile_all_seasons_card_renders(app):
+    """All Seasons on the profile: the card's rating is the Liga 3-equivalent
+    career figure (card_scope.card_row); the page must draw it cleanly."""
+    _open_page(app, 'Player Profile')
+    box = [s for s in app.selectbox if s.label == 'Season'][0]
+    before = box.value
+    box.set_value('All Seasons')
+    app.run()
+    assert not _problems(app), _problems(app)
+    keeper = any(str(s.value) == 'Goalkeeper Rating' for s in app.subheader)
+    rating = [str(m.value) for m in app.metric if m.label == 'ACP Rating']
+    if not keeper and rating:
+        assert rating[0].isdigit() and 1 <= int(rating[0]) <= 99, rating
+    [s for s in app.selectbox if s.label == 'Season'][0].set_value(before)
+    app.run()
+    _release_memory()
+
+
 BIO_CARD_LABELS = {'Team', 'Position', 'Nationality', 'Age', 'Foot', 'Height', 'Weight', 'Birthplace'}
 
 

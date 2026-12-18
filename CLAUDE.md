@@ -491,6 +491,18 @@ image assets on that LFS+exempt path or the deploy will silently drop them.
     were blank until 2026-11-12. All Seasons shows the career through his
     latest season by football year (`_latest_by_year`), never a
     minutes-weighted mean of careers-to-date.
+  - **All Seasons rating = Liga 3-equivalent (Lucas 2026-12-18, "always
+    Liga 3-equivalent").** On All Seasons `card_row` shows, for EVERY
+    player, `career_rating_l3`: each season's `acp_rating_abs` averaged with
+    the career weights (minutes x 0.5^years back, `CAREER_DECAY`), and
+    Career (as-of) minus the latest row's league gap. The engine's
+    `acp_rating_career` averaged within-league ratings as they were (a
+    Campeonato 60 = a Liga 3 60): 1,543 of 2,893 cards changed (Campeonato-
+    only about -7.3, both leagues -7.6 to -1.1; Liga 3-only unchanged). A
+    single season keeps its own league's scale with the 'abs' note. The
+    percentiles on the card are still minutes-weighted within-league
+    figures, and the card's projection keeps its own scale + 'abs' note.
+    All "latest" picks in card_row go by football year. `tests/test_card_scope.py`.
   - **Band:** build_projection writes `band_fwd` on live rows = TODAY's
     role band (G2: the summer projection's role SD of next-season forecast
     error, on pairs that ended before the live season), so the ± doesn't

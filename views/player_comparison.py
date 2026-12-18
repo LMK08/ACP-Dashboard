@@ -533,8 +533,12 @@ def render():
                 "not rated by the engine for this scope (below the 90-minute floor, or "
                 "no role assignment yet)."))
             continue
-        _abs = (f" (abs {e['acp_rating_abs']:.0f})" if pd.notna(e.get('acp_rating_abs'))
-                and e.get('league') == 'CAMP' else "")
+        # All Seasons: card_row gives the Liga 3 equivalent for every player
+        if e.get('rating_l3_equiv') is not None:
+            _abs = " (Liga 3-equivalent)" if bool(e.get('rating_l3_equiv')) else ""
+        else:
+            _abs = (f" (abs {e['acp_rating_abs']:.0f})" if pd.notna(e.get('acp_rating_abs'))
+                    and e.get('league') == 'CAMP' else "")
         # the card's projection (card_scope.card_row): live 12-month forward
         # once his club has played 6 league matches (no band yet), else the
         # summer forecast of next season

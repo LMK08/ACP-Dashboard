@@ -14,6 +14,10 @@ CAREER_WEIGHTED_COLS = ['off_pct', 'qual_pct', 'rapm_pct', 'defr_pct',
                         'ground_grade_pct', 'Shooting_pct', 'Creating_pct',
                         'Linking_pct', 'Receiving_pct', 'Dribbling_pct',
                         'career_asof', 'w_evidence']
+# build_rating.CAREER_DECAY: a season's weight in the career rating is its
+# minutes x 0.5^(football years before his latest). Kept equal by
+# tests/test_card_scope.py (build_rating is a script, not importable).
+CAREER_DECAY = 0.5
 PROJECTION_COLS = ('projection', 'projection_abs', 'band_sd', 'proj_delta', 'seasons_ago')
 
 
@@ -35,6 +39,35 @@ def _latest_by_year(rows):
         ['_y', 'mins_played'], kind='stable').iloc[-1]
 
 
+def _year(rows):
+    from league_config import SEASON_YEAR
+    return pd.to_numeric(rows['seasonId'].map(
+        lambda s: SEASON_YEAR.get(int(s)) if pd.notna(s) else None), errors='coerce')
+
+
+def career_rating_l3(rows):
+    """The career ACP Rating on the LIGA 3 scale: every season's rating first
+    converted to its Liga 3 equivalent (`acp_rating_abs`), then averaged with
+    the career weights (minutes x CAREER_DECAY^years before the latest).
+    None when no row carries a converted rating.
+
+    The engine's `acp_rating_career` averages the within-league ratings as
+    they are, so a Campeonato 60 counted as a Liga 3 60 (366 players with
+    both leagues, off by -7 to +5 points, 2026-12)."""
+    if rows is None or rows.empty or 'acp_rating_abs' not in rows.columns:
+        return None
+    v = pd.to_numeric(rows['acp_rating_abs'], errors='coerce').to_numpy(dtype=float)
+    mins = pd.to_numeric(rows['mins_played'], errors='coerce').fillna(0.0).to_numpy(dtype=float)
+    yr = _year(rows).to_numpy(dtype=float)
+    ok = ~np.isnan(v) & ~np.isnan(yr)
+    if not ok.any():
+        return None
+    w = np.where(ok, mins * CAREER_DECAY ** (np.nanmax(yr[ok]) - yr), 0.0)
+    if w.sum() <= 0:
+        return None
+    return float(np.nansum(np.where(ok, v, 0.0) * w) / w.sum())
+
+
 def card_row(eng_df, player_id, active_season_ids):
     """Resolve the card's engine row for ``player_id`` in a scope.
 
@@ -48,6 +81,10 @@ def card_row(eng_df, player_id, active_season_ids):
                     every percentile / grade minutes-weighted across them;
                     mins_played = the career total
       stale       — not rated in the scope; showing the last rated season
+
+    All Seasons: `e['acp_rating']` and `e['career_asof']` are Liga 3
+    equivalents (career_rating_l3); `e['rating_l3_equiv']` is True when a
+    Campeonato season went into them.
 
     Row pick: the scope's highest-minutes row. The projection is a single
     player-level forward look anchored to the player's most recent season,
@@ -113,6 +150,24 @@ def card_row(eng_df, player_id, active_season_ids):
         # is not chronological across leagues), never a minutes-weighted mean
         # of each season's career-to-date
         e['career_asof'] = _latest_by_year(escope).get('career_asof', e.get('career_asof'))
+    # ALL SEASONS: the rating and the career (as-of) are shown on the Liga 3
+    # scale for every player (Lucas 2026-12-18: "always Liga 3-equivalent"),
+    # so two All Seasons cards compare directly whatever leagues they hold.
+    # A single season keeps its own league's scale, with the 'abs' note.
+    if e_sids is None:
+        _l3 = career_rating_l3(escope)
+        if _l3 is not None:
+            if not career_view:
+                e = e.copy()
+            _last = _latest_by_year(escope)
+            _gap = (pd.to_numeric(_last.get('acp_rating'), errors='coerce')
+                    - pd.to_numeric(_last.get('acp_rating_abs'), errors='coerce'))
+            if pd.notna(e.get('career_asof')) and pd.notna(_gap):
+                e['career_asof'] = float(e['career_asof']) - float(_gap)
+            e['acp_rating'] = e['acp_rating_abs'] = _l3
+            # True when a Campeonato season was converted (the pages say so)
+            e['rating_l3_equiv'] = bool((escope['league'] == 'CAMP').any()) \
+                if 'league' in escope.columns else False
     proj_src = erows[erows['projection'].notna()]
     if not proj_src.empty:
         pr = _latest_by_year(proj_src)

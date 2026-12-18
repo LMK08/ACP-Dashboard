@@ -794,19 +794,34 @@ def render():
                     st.caption(f"📚 Career view — minutes-weighted across "
                                f"{len(_escope)} rated seasons "
                                f"({int(_e['mins_played'])} total minutes). Select a "
-                               f"single season for that season's rating.")
+                               f"single season for that season's rating."
+                               + (" ACP Rating and Career (as-of) are on the Liga 3 "
+                                  "scale: Campeonato seasons are converted first."
+                                  if bool(_e.get('rating_l3_equiv')) else ""))
                 if _eng_stale:
                     st.caption(f"⏳ Not rated in the selected season — showing "
                                f"last rated season ({SEASON_ID_MAP.get(int(_e['seasonId']), _e['seasonId'])}).")
                 _ec1, _ec2, _ec3, _ec4 = st.columns(4)
-                _abs_note = (f"abs {_e['acp_rating_abs']:.0f}"
-                             if pd.notna(_e.get('acp_rating_abs'))
-                             and _e.get('league') == 'CAMP' else None)
+                # All Seasons: card_row already gives the Liga 3 equivalent
+                # (every player, Lucas 2026-12-18); say so where a Campeonato
+                # season was converted, instead of an 'abs' twin of the number
+                _l3_card = _e.get('rating_l3_equiv') is not None
+                if _l3_card:
+                    _abs_note = "Liga 3-equivalent" if bool(_e.get('rating_l3_equiv')) else None
+                else:
+                    _abs_note = (f"abs {_e['acp_rating_abs']:.0f}"
+                                 if pd.notna(_e.get('acp_rating_abs'))
+                                 and _e.get('league') == 'CAMP' else None)
                 _ec1.metric("ACP Rating", f"{_e['acp_rating']:.0f}", _abs_note,
                             delta_color="off",
-                            help="Role-blended 5-axis rating, 50±17 scale, "
-                                 "within-league. 'abs' = Liga-3-equivalent "
-                                 "(descriptive league delta).")
+                            help=("Role-blended 5-axis rating, 50±17 scale. All "
+                                  "Seasons: every season is converted to its "
+                                  "Liga 3 equivalent, then averaged (recent "
+                                  "seasons and more minutes count more)."
+                                  if _l3_card else
+                                  "Role-blended 5-axis rating, 50±17 scale, "
+                                  "within-league. 'abs' = Liga-3-equivalent "
+                                  "(descriptive league delta)."))
                 if pd.notna(_e.get('projection')):
                     _proj_note = (f"abs {_e['projection_abs']:.0f}"
                                   if pd.notna(_e.get('projection_abs'))
@@ -865,8 +880,8 @@ def render():
                     _others = _escope[_escope.index != _e.name]
                     for _, _o in _others.iterrows():
                         _badges.append(f"also rated in {_o['league']} "
-                                       f"({int(_o['mins_played'])}′, rating "
-                                       f"{_o['acp_rating']:.0f})")
+                                       f"({int(_o['mins_played'])}′, rating in that "
+                                       f"league {_o['acp_rating']:.0f})")
                 if _badges:
                     st.markdown("  \n".join(_badges))
 

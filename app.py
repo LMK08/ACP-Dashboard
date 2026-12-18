@@ -2421,6 +2421,18 @@ def engine_value_for_player(player_id, season_ids):
     return {'value': float(v['value']), 'w_evidence': v['w_evidence'], 'mins': v['mins'], 'label': v['label']}
 
 
+def _acp_title_projection(e):
+    """The radar card title's projection part. All Seasons shows the rating as
+    a Liga 3 equivalent (card_scope.card_row) while the projection keeps its
+    own league's scale, so for a Campeonato row the two are NOT joined by an
+    arrow (the step would be mostly the league gap): each is named."""
+    if pd.isna(e.get('projection')):
+        return ''
+    if bool(e.get('rating_l3_equiv')) and e.get('league') == 'CAMP':
+        return f" (Liga 3-equivalent) | projection {e['projection']:.0f} (Campeonato scale)"
+    return f" → projection {e['projection']:.0f}"
+
+
 def merge_engine_values_into_stats(player_stats_df, season_ids=None, comp_ids=None):
     """Merge ACP engine columns (rating / projection / axis percentiles)
     into the stats DF on playerId. Scope-aware: keeps engine rows from
@@ -5964,8 +5976,7 @@ def _render_acp_index_card_png(player_id, season_scope_key, stats_cache_ver,
         plt.figtext(0.04, 0.905,
                      f"{_e['role']} | {int(_disp_mins)} minutes"
                      f" | ACP Index {_e['acp_rating']:.0f}"
-                     + (f" → projection {_e['projection']:.0f}"
-                        if pd.notna(_e.get('projection')) else '')
+                     + _acp_title_projection(_e)
                      + " | Raw per 90 vs role cohort (mean ± 2σ)",
                      fontsize=12, color=theme.FIGURE_INK, ha='left')
         _figr.add_artist(plt.Line2D([0.04, 0.60], [0.885, 0.885], color=theme.HOME_BLUE, lw=2.6,
