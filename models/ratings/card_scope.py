@@ -74,7 +74,9 @@ def card_row(eng_df, player_id, active_season_ids):
         career_view = len(erows) > 1
     stale = False
     if escope.empty and not erows.empty:
-        escope = erows[erows['seasonId'] == erows['seasonId'].max()]
+        # last rated season by FOOTBALL YEAR (seasonId is not chronological
+        # across leagues — see the docstring)
+        escope = erows.loc[[_latest_by_year(erows).name]]
         stale = True
     out = dict(erows=erows, escope=escope, e=None, e_sids=e_sids,
                career_view=career_view, stale=stale)
@@ -98,7 +100,7 @@ def card_row(eng_df, player_id, active_season_ids):
         e['mins_played'] = float(wts.sum())
         # projection = the LATEST season's forward look; lineup minutes =
         # career total (for the radar header)
-        latest = escope.sort_values('seasonId').iloc[-1]
+        latest = _latest_by_year(escope)
         for c in ('projection', 'projection_abs', 'band_sd',
                   'proj_delta', 'seasons_ago', 'age'):
             if c in latest:
@@ -112,7 +114,7 @@ def card_row(eng_df, player_id, active_season_ids):
         e['career_asof'] = _latest_by_year(escope).get('career_asof', e.get('career_asof'))
     proj_src = erows[erows['projection'].notna()]
     if not proj_src.empty:
-        pr = proj_src.sort_values('seasonId').iloc[-1]
+        pr = _latest_by_year(proj_src)
         for c in PROJECTION_COLS:
             if c in pr.index:
                 e[c] = pr[c]

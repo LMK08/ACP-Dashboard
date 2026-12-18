@@ -735,9 +735,20 @@ def _parquet_safe(df):
 # ==============================================================================
 # 2. DATA LOADING (with Caching)
 # ==============================================================================
+class DataLoadError(Exception):
+    """A data file is missing, corrupted or unreadable (message is shown to the user)."""
+
+
 @st.cache_resource(ttl=86400, show_spinner=False)  # cache_resource avoids serializing large DataFrames
-def load_data():
-    """Load all pre-processed data files."""
+def _load_data_cached():
+    """Load all pre-processed data files.
+
+    RAISES DataLoadError on any failure and never returns a failure value:
+    st.cache_resource stores whatever is returned, so a tuple of Nones from
+    one transient read error (e.g. during a deploy) used to be served to
+    every session for 24 h. An exception is not cached, so the next rerun
+    tries again. `load_data()` below catches it and shows the message.
+    """
     required_files = [
         'raw_events.parquet',
         'matches_summary.parquet',
@@ -748,8 +759,7 @@ def load_data():
     # Check all files exist before loading
     missing_files = [f for f in required_files if not os.path.exists(f)]
     if missing_files:
-        st.error(f"❌ Error: Missing data files: {', '.join(missing_files)}. Please run `process_data.py` first.")
-        return None, None, None, None, None, None
+        raise DataLoadError(f"❌ Error: Missing data files: {', '.join(missing_files)}. Please run `process_data.py` first.")
 
     try:
         logger.info("Loading data files...")
@@ -1088,16 +1098,23 @@ def load_data():
         return raw_events_df, matches_summary_df, all_match_data, season_team_stats, player_minutes_data, match_lineups
 
     except FileNotFoundError as e:
-        st.error(f"❌ Error: A data file was not found. Please run `process_data.py` first. Missing file: {e.filename}")
         logger.error(f"FileNotFoundError: {e}")
-        return None, None, None, None, None, None
+        raise DataLoadError(f"❌ Error: A data file was not found. Please run `process_data.py` first. Missing file: {e.filename}") from e
     except (pickle.UnpicklingError, pd.errors.ParserError) as e:
-        st.error(f"❌ Error: Data file is corrupted. Please regenerate with `process_data.py`. Details: {e}")
         logger.error(f"Data corruption error: {e}")
-        return None, None, None, None, None, None
+        raise DataLoadError(f"❌ Error: Data file is corrupted. Please regenerate with `process_data.py`. Details: {e}") from e
     except Exception as e:
-        st.error(f"An unexpected error occurred loading data: {e}")
         logger.exception("Unexpected error in load_data")
+        raise DataLoadError(f"An unexpected error occurred loading data: {e}") from e
+
+
+def load_data():
+    """The cached data tuple, or six Nones (with the error on screen) when the
+    load failed. The failure itself is NOT cached — see _load_data_cached."""
+    try:
+        return _load_data_cached()
+    except DataLoadError as e:
+        st.error(str(e))
         return None, None, None, None, None, None
 
 
@@ -3372,10 +3389,18 @@ def _all_players_minutes_by_position(match_ids):
 
 @st.cache_data(ttl=86400, show_spinner=LOADING)
 def get_player_match_stats(player_name, _all_match_data, _matches_summary_df, season_id=None,
-                           player_id=None):
+                           player_id=None, cache_scope=None, _player_match_ids=None):
     """
-    Goes through all match data and extracts the individual match stats
-    for a single selected player.
+    Extracts the individual match stats of one player for the matches of
+    `_matches_summary_df` (the page's scope) — a match outside it is skipped,
+    where it used to come back as an "N/A" row.
+
+    The summary frame is not hashed, so the cache key must name the scope:
+    `season_id` plus `cache_scope` (the league tuple — on All Seasons the
+    season id is None for both leagues). The per-match frames are indexed by
+    player NAME; `_player_match_ids` (the matches in which this player ID has
+    events, from the caller's scoped events) keeps a namesake's matches out.
+    Matches with an API minutes row for the id are always kept.
 
     'Minutes' is Wyscout's exact minutesOnField for that match (match_minutes
     cache, looked up by player_id). The event-derived minutes stored in
@@ -3391,8 +3416,15 @@ def get_player_match_stats(player_name, _all_match_data, _matches_summary_df, se
 
     # Create a quick lookup map for match info
     match_info_map = _matches_summary_df.set_index('matchId').to_dict('index')
-    
+    _own = None
+    if _player_match_ids:
+        _own = {int(m) for m in _player_match_ids} | {int(m) for m in _api_mins}
+
     for match_id, match_data in _all_match_data.items():
+        if match_id not in match_info_map:
+            continue   # outside the page's season / league scope
+        if _own is not None and int(match_id) not in _own:
+            continue   # a namesake's match, not this player id's
         if not match_data or 'player_stats' not in match_data:
             continue
             

@@ -1587,10 +1587,7 @@ def render():
                             continue
                         if _viz_metric == 'Action V/90':
                             # GPA path: filter by season + position
-                            if 'load_gpa_values' in globals():
-                                _gpa_all = load_gpa_values()
-                            else:
-                                _gpa_all = None
+                            _gpa_all = load_gpa_values()
                             if _gpa_all is None or _gpa_all.empty:
                                 continue
                             _val_col = next((c for c in ('Total Value',
@@ -1618,8 +1615,7 @@ def render():
                             # current + lapsed seasons, so older
                             # panels skip naturally (<5 rows).
                             _eng_all, _ = load_player_engine()
-                            _gpa_all = (load_gpa_values()
-                                         if 'load_gpa_values' in globals() else None)
+                            _gpa_all = load_gpa_values()
                             if _eng_all.empty or _gpa_all is None or _gpa_all.empty:
                                 continue
                             _ecol = ('acp_rating' if _viz_metric == 'ACP Rating'

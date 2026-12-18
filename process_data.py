@@ -25,7 +25,44 @@ pd.options.mode.chained_assignment = None
 # SECTION 2: DATA FETCHING FUNCTIONS
 # ==============================================================================
 
-# === REPLACED FUNCTION ===
+class WyscoutAuthError(RuntimeError):
+    """Wyscout refused our credentials (401 / 403). Never treated as 'no new
+    matches': an expired login used to keep the cached schedule and exit 0."""
+
+
+def _auth_refusal_status(exc):
+    """401 / 403 when a requests error is a refusal of our login, else None.
+    Wyscout also sends a refusal as HTTP 400 with {"error": {"code": 403}}."""
+    resp = getattr(exc, 'response', None)
+    if resp is None:
+        return None
+    if resp.status_code in (401, 403):
+        return resp.status_code
+    if resp.status_code == 400:
+        try:
+            code = (resp.json().get('error') or {}).get('code')
+        except (ValueError, AttributeError):
+            return None
+        if code in (401, 403):
+            return code
+    return None
+
+
+def stale_days(matches_df, competitions, today=None):
+    """{competition name: days since its newest 'Played' match of the current
+    season} for every ACTIVE competition (None when it has none yet)."""
+    today = pd.Timestamp(today) if today is not None else pd.Timestamp.now(tz='UTC').tz_localize(None)
+    out = {}
+    for comp_id, cfg in competitions.items():
+        if not cfg.get('active', True):
+            continue
+        rows = matches_df[(matches_df['seasonId'] == cfg['current_season'])
+                          & (matches_df['status'] == 'Played')]
+        dates = pd.to_datetime(rows['dateutc'], errors='coerce').dropna()
+        out[cfg['name']] = None if dates.empty else int((today - dates.max()).days)
+    return out
+
+
 def fetch_match_schedule(username, password, competition_id, season_id):
     """Fetches the full match schedule (IDs, dates, teams, GW, score) for a specific season."""
     url = f"https://apirest.wyscout.com/v3/seasons/{season_id}/matches"
@@ -116,6 +153,11 @@ def fetch_match_schedule(username, password, competition_id, season_id):
 
     except requests.exceptions.RequestException as e:
         print(f"❌ An error occurred fetching schedule: {e}")
+        _refused = _auth_refusal_status(e)
+        if _refused:
+            raise WyscoutAuthError(
+                f"Wyscout refused the schedule request for season {season_id} "
+                f"(HTTP {_refused}): check the API credentials / subscription.") from e
         return pd.DataFrame() # Return empty on error
     except json.JSONDecodeError:
         print(f"❌ Error decoding JSON response from schedule API.")
@@ -1646,11 +1688,13 @@ def main():
     # Determine which seasons to fetch per competition
     for comp_id, comp_config in COMPETITIONS.items():
         user, password = get_credentials(comp_id)
-        if not user or not password:
-            continue
         if not comp_config.get("active", True):
             print(f"\n--- {comp_config['name']}: inactive (no Wyscout access) — cached schedule only ---")
             continue
+        if not user or not password:
+            # an ACTIVE competition without a login is a broken run, not a
+            # quiet one (it used to be skipped and the job stayed green)
+            raise WyscoutAuthError(f"No Wyscout credentials for active competition {comp_config['name']}.")
         comp_name = comp_config["name"]
         comp_seasons = list(comp_config["seasons"].keys())
         current_sid = comp_config["current_season"]
@@ -1668,7 +1712,17 @@ def main():
 
         for season_id in seasons_to_fetch:
             print(f"\n--- Fetching Schedule for {comp_name}, Season ID: {season_id} ---")
-            season_schedule_df = fetch_match_schedule(user, password, comp_id, season_id)
+            try:
+                season_schedule_df = fetch_match_schedule(user, password, comp_id, season_id)
+            except WyscoutAuthError as _auth_err:
+                # Fatal for the season in progress (the one this job exists to
+                # refresh). An older season we merely lack keeps the old
+                # behaviour: reported, not fatal.
+                if season_id == current_sid:
+                    print(f"::error::{_auth_err}")
+                    raise
+                print(f"⚠️ {_auth_err}")
+                season_schedule_df = pd.DataFrame()
             cached_season = (cached_schedule_df[cached_schedule_df['seasonId'] == season_id]
                              if cached_schedule_df is not None else pd.DataFrame())
             if not season_schedule_df.empty:
@@ -2066,5 +2120,33 @@ def main():
     print("\n🎉 Data processing pipeline complete!")
 
 
+def report_freshness():
+    """Say how old the newest played match is, per active competition. A
+    refresh that finds nothing new is normal in a break, so this WARNS on the
+    run's page after ACP_STALE_WARN_DAYS (default 10) and fails the job only
+    when ACP_STALE_FAIL_DAYS is set and exceeded."""
+    if not os.path.exists('matches_summary.parquet'):
+        return
+    import sys
+    from league_config import COMPETITIONS
+    warn = int(os.environ.get('ACP_STALE_WARN_DAYS', '10'))
+    fail = os.environ.get('ACP_STALE_FAIL_DAYS')
+    too_old = []
+    for name, days in stale_days(pd.read_parquet('matches_summary.parquet'), COMPETITIONS).items():
+        if days is None:
+            print(f"Freshness: {name} has no played match in the current season yet.")
+            continue
+        print(f"Freshness: {name} newest played match is {days} days old.")
+        if days > warn:
+            print(f"::warning::{name}: newest played match in the data is {days} days old "
+                  f"(over {warn}). Normal in a break; otherwise check the Wyscout feed.")
+        if fail and days > int(fail):
+            too_old.append(f"{name} ({days} days)")
+    if too_old:
+        print(f"::error::Data too old: {', '.join(too_old)} (limit {fail} days).")
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     main()
+    report_freshness()

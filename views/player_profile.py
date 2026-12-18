@@ -10,6 +10,7 @@ import datetime
 import hashlib
 import matplotlib.pyplot as plt
 import numpy as np
+import os
 import pandas as pd
 import pitch_visualizations as pv
 import plotly.graph_objects as go
@@ -281,7 +282,16 @@ def render():
         st.stop()
 
     # --- 3. Get Player's Match Log ---
-    player_match_log_df = get_player_match_stats(selected_player_name, all_match_data, profile_matches_df, season_id=selected_season_id, player_id=player_id)
+    _own_match_ids = None
+    if not profile_events_df.empty and 'player.id' in profile_events_df.columns:
+        _own_match_ids = tuple(sorted(
+            profile_events_df.loc[profile_events_df['player.id'] == player_id, 'matchId']
+            .dropna().astype('int64').unique().tolist()))
+    player_match_log_df = get_player_match_stats(
+        selected_player_name, all_match_data, profile_matches_df,
+        season_id=selected_season_id, player_id=player_id,
+        cache_scope=tuple(selected_comp_ids) if selected_comp_ids else None,
+        _player_match_ids=_own_match_ids)
 
     # Enrich match log with per-match xA (xAOP/xASP) and xT (xTOP/xTSP) from raw events
     if not player_match_log_df.empty and not profile_events_df.empty:
@@ -1319,14 +1329,21 @@ def render():
                 pos_player_minutes_df = pos_player_minutes_df.drop(columns=['Minutes'])
 
                 # Use a distinct season_id so the cache differentiates from unfiltered stats
-                pos_cache_key = f"{selected_season_id}_pos_{selected_raw_pos}"
+                # The key names the league too: on All Seasons the season id is
+                # None for BOTH leagues, and "None_pos_CF" made Liga 3 and
+                # Campeonato share one in-memory entry and one disk file.
+                _pos_scope = tuple(selected_comp_ids) if selected_comp_ids else None
+                pos_cache_key = (f"{app._stats_scope_key(selected_season_id, profile_events_df)}"
+                                 f"_pos_{selected_raw_pos}")
                 pos_filtered_stats = calculate_all_player_stats(
-                    pos_filtered_events, pos_player_minutes_df, season_id=pos_cache_key
+                    pos_filtered_events, pos_player_minutes_df, season_id=pos_cache_key,
+                    cache_scope=_pos_scope
                 )
                 # Merge GPA Value columns (same season × competition scope as profile)
                 pos_filtered_stats = merge_gpa_values_into_stats(pos_filtered_stats, active_season_ids, selected_comp_ids)
                 pos_filtered_scores = calculate_player_percentiles_and_scores(
-                    pos_filtered_stats, POSITION_GROUPS, WEIGHTS, INVERT_METRICS, min_minutes=500, season_id=pos_cache_key
+                    pos_filtered_stats, POSITION_GROUPS, WEIGHTS, INVERT_METRICS, min_minutes=500, season_id=pos_cache_key,
+                    cache_scope=_pos_scope
                 )
                 if not pos_filtered_scores.empty:
                     radar_stats_df = pos_filtered_scores
@@ -2275,6 +2292,15 @@ def render():
                 with st.expander("➕ Add manual valuation", expanded=False):
                     with st.form(f"manual_val_{player_id}_{selected_season_id}",
                                   clear_on_submit=True):
+                        # The hosted Space has no lasting disk: the file this
+                        # form writes is gone at the next restart or deploy.
+                        _mv_temporary = bool(os.environ.get('SPACE_ID'))
+                        if _mv_temporary:
+                            st.caption(
+                                "Temporary on this site: an entry made here is "
+                                "kept only until the app next restarts or is "
+                                "updated. To keep one, send it to the data team "
+                                "to add to the valuations file.")
                         _mv_col_a, _mv_col_b = st.columns(2)
                         _mv_eur = _mv_col_a.number_input(
                             "Value (EUR)", min_value=0, step=10_000,
@@ -2320,7 +2346,8 @@ def render():
                                              if _mv_notes else "added via dashboard"),
                                         ])
                                     st.success(
-                                        f"Saved: €{_mv_eur:,} as of {_mv_date} "
+                                        f"{'Saved until the next restart' if _mv_temporary else 'Saved'}: "
+                                        f"€{_mv_eur:,} as of {_mv_date} "
                                         f"for {selected_player_name}. "
                                         f"Refresh the page to see it in the True value."
                                     )
@@ -2335,9 +2362,7 @@ def render():
                              if _tv_player_row is not None
                              and pd.notna(_tv_player_row.get('teamName'))
                              else None)
-                _opta_fn = (make_opta_team_strength_lookup()
-                             if 'make_opta_team_strength_lookup' in globals()
-                             else (lambda _t: None))
+                _opta_fn = make_opta_team_strength_lookup()
                 _mc = compute_market_features(
                     player_id=player_id,
                     season_id=selected_season_id,

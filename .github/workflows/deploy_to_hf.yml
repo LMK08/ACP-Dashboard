@@ -57,7 +57,9 @@ jobs:
           echo "raw_events: $(du -h raw_events.parquet | cut -f1)"
 
       - name: Run page smoke + PDF layout tests
-        run: python -m pytest tests -v --durations=10
+        env:
+          ACP_REQUIRE_DATA: '1'   # the page tests must run, never skip
+        run: python -m pytest tests -v --durations=10 -p no:cacheprovider
 
   deploy:
     runs-on: ubuntu-latest
@@ -67,6 +69,11 @@ jobs:
       - name: Check out GitHub repository
         uses: actions/checkout@v4
         with:
+          # The branch's TIP, not the commit that triggered the run: this job
+          # can wait in the hf-deploy queue behind a data refresh, and the
+          # trigger commit's older data files would then be copied over the
+          # fresh ones on the Space.
+          ref: ${{ github.ref }}
           path: github-repo
 
       - name: Clone existing HF Space

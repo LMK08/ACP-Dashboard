@@ -97,6 +97,14 @@ jobs:
           # the Space's Streamlit + pytest for the smoke gate before commit
           pip install streamlit==1.67.0 pytest
 
+      - name: Record the events file before the refresh
+        # scripts/events_guard.py: the deploy below is refused if the refreshed
+        # file holds fewer matches than this one (the Space's copy is the only
+        # copy, and a deploy deletes it for good).
+        env:
+          EVENTS_GUARD_SNAPSHOT: ${{ runner.temp }}/events_guard.json
+        run: python scripts/events_guard.py snapshot
+
       - name: Run process_data.py
         env:
           WYSCOUT_USER: ${{ secrets.WYSCOUT_USER }}
@@ -146,6 +154,9 @@ jobs:
         # extracts the embedded Portuguese clubs, writes opta_ratings.parquet.
         # Used by the dashboard for league-strength translation toggles.
         # Cheap (~16 MB download + parse, runs in <10s) so it runs every refresh.
+        # Non-fatal: a change on their page must not cost the whole refresh.
+        # The script keeps the stored file when it gets under half its clubs.
+        continue-on-error: true
         run: python fetch_opta_ratings.py
 
       - name: Simulate season probabilities
@@ -158,13 +169,21 @@ jobs:
       - name: Smoke-test the refreshed data before it ships
         # The page smoke + PDF tests the code-push deploy runs, on TODAY's data:
         # a refresh that breaks a page never reaches GitHub or the Space.
+        env:
+          ACP_REQUIRE_DATA: '1'   # the page tests must run, never skip
         run: |
-          python -m pytest tests -q -p no:warnings
+          # no:cacheprovider — no .pytest_cache dir left for the deploy to ship
+          python -m pytest tests -q -p no:warnings -p no:cacheprovider
           # booting the app in the tests rewrites stats caches; those are the
           # engine rebuild's job, so put the tree back before committing
           # (left dirty, `git pull --rebase` below refused to run — 2026-10-21)
           git checkout -- stats_cache/ 2>/dev/null || true
           git clean -fdq stats_cache/ 2>/dev/null || true
+
+      - name: Check the events file did not shrink
+        env:
+          EVENTS_GUARD_SNAPSHOT: ${{ runner.temp }}/events_guard.json
+        run: python scripts/events_guard.py check
 
       - name: Commit and push new data to GitHub
         run: |
@@ -197,6 +216,9 @@ jobs:
           rsync -a --exclude='.git' --exclude='venv' --exclude='__pycache__' \
                    --exclude='.DS_Store' --exclude='.env' --exclude='.gitignore' \
                    --exclude='historical_*.parquet' \
+                   --exclude='.pytest_cache' --exclude='/tests' --exclude='/.github' \
+                   --exclude='/.devcontainer' --exclude='/.claude' --exclude='/docs' \
+                   --exclude='/CLAUDE.md' \
                    . "$DEPLOY_DIR/"
           # HF's pre-receive hook REJECTS raw binary images. Strip the DefR/role
           # diagnostic plots before pushing (mirrors engine_rebuild.yml /

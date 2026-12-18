@@ -162,6 +162,17 @@ def main(argv: list[str] | None = None) -> int:
 
     countries = [c.strip() for c in args.countries.split(",") if c.strip()] or None
     df = fetch_opta_ratings(countries)
+    # A format change on the source page can leave few or no clubs. Never
+    # replace a good file with such a result: keep the old one and fail.
+    if args.output.exists():
+        try:
+            n_old = len(pd.read_parquet(args.output, columns=["country"]))
+        except Exception:
+            n_old = 0
+        if len(df) < 0.5 * n_old:
+            print(f"::warning::Opta fetch returned {len(df)} clubs, the stored file has "
+                  f"{n_old}: keeping the stored file.")
+            return 1
     df.to_parquet(args.output, index=False, compression="zstd")
 
     # Tiny summary print so the cron output is informative.

@@ -34,8 +34,15 @@ PAGES = ['Home', 'Match Analysis', 'Team Analysis', 'League Analysis', 'Player P
 EMPTY_SEASON_PAGES = ['Player Profile', 'Player Comparison', 'Player Analysis',
                       'Opposition Report', 'Team Analysis']
 
+_MISSING_DATA = [f for f in REQUIRED_DATA
+                 if not os.path.exists(os.path.join(DASHBOARD_DIR, f))]
+# A skipped module leaves pytest green. CI sets ACP_REQUIRE_DATA=1 so a
+# missing data file FAILS the deploy gate instead of silently skipping it.
+if _MISSING_DATA and os.environ.get('ACP_REQUIRE_DATA') == '1':
+    raise RuntimeError(
+        f"ACP_REQUIRE_DATA=1 but data files are missing: {', '.join(_MISSING_DATA)}")
 pytestmark = pytest.mark.skipif(
-    any(not os.path.exists(os.path.join(DASHBOARD_DIR, f)) for f in REQUIRED_DATA),
+    bool(_MISSING_DATA),
     reason="dashboard data files not present (raw_events.parquet is HF-only)")
 
 
@@ -622,6 +629,28 @@ def test_projected_value_ranges_render_in_player_analysis(app):
     app.run()
 
 
+def test_player_analysis_role_distributions_have_data(app):
+    """The role view's distribution across seasons, on each metric. Until
+    2026-12 the Action V/90, ACP Rating and ACP Projection panels were always
+    empty: the view tested `'load_gpa_values' in globals()`, and the name is
+    a local of render()."""
+    _open_page(app, 'Player Analysis')
+    radios = [r for r in app.radio if r.label == 'Distribution metric:']
+    assert radios, 'the role view no longer shows its distribution panel'
+    before = radios[0].value
+    for metric in ('ACP Rating', 'Action V/90'):
+        radio = [r for r in app.radio if r.label == 'Distribution metric:'][0]
+        radio.set_value(metric)
+        app.run()
+        empty = [str(c.value) for c in app.caption
+                 if f'No {metric} data available across seasons' in str(c.value)]
+        assert not empty, empty
+        assert not _problems(app), _problems(app)
+    [r for r in app.radio if r.label == 'Distribution metric:'][0].set_value(before)
+    app.run()
+    _release_memory()
+
+
 def test_profile_value_section_and_calibration_panel(app):
     """The Value section and the fee-calibration toggle sit behind a section
     radio the default walk never selects."""
@@ -634,6 +663,9 @@ def test_profile_value_section_and_calibration_panel(app):
     toggles[0].set_value(True)
     app.run()
     assert any(m.label == 'Real sales' for m in app.metric)
+    # Market Context reads the Opta table (it was never called until 2026-12:
+    # a `in globals()` test on a local name), so the card must be drawn
+    assert any(m.label == 'Team Opta' for m in app.metric)
     assert any('Projected value is computed by the ACP engine' in str(c.value) for c in app.caption)
     # The range line exists only for an outfielder WITH an engine value; the
     # default player differs between the local and the canonical (CI) data.
