@@ -1,12 +1,12 @@
 {
  "version": "eur_interval_v1",
- "built": "2026-12-16",
+ "built": "2026-12-19",
  "method": "split-conformal-log",
  "engine_meta": {
   "data_through": "2026-12-13",
   "rating_version": "v7.1",
   "projection_version": "v2.2-full",
-  "built_at": "2026-12-16 18:18"
+  "built_at": "2026-12-19 01:51"
  },
  "point_model": {
   "coef": 1.1,
