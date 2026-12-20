@@ -1,9 +1,9 @@
 {
-  "data_through": "2026-12-13",
+  "data_through": "2026-12-19",
   "rating_version": "v7.1",
   "projection_version": "v2.2-full",
-  "built_at": "2026-12-19 01:51",
-  "n_rows": 4934,
+  "built_at": "2026-12-20 00:02",
+  "n_rows": 4936,
   "gpa_values": {
     "188221": {
       "trained_on": "cross-fit within season (5 match folds)",
